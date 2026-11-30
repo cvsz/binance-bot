@@ -309,7 +309,9 @@ def test_ledger_round_trip_and_one_row_per_distinct_test(tmp_path):
 
 
 @pytest.fixture
-def research_env(tmp_path):
+def research_env(tmp_path, monkeypatch):
+    # never pick up a developer's .env (API keys, Telegram) while testing the CLI
+    monkeypatch.setattr(run, "load_dotenv", lambda *args, **kwargs: False)
     cfg = tmp_path / "config.yaml"
     shutil.copy(ROOT / "config.example.yaml", cfg)
     df = hourly(1400)
@@ -394,3 +396,21 @@ def test_cli_research_errors_exit_2(research_env, capsys):
     env = research_env
     code = run.main(["-c", env["cfg"], "research", "gates", "--csv", env["csv"], "--grid", "fastt=5"])
     assert code == 2 and "research error" in capsys.readouterr().err
+
+
+def test_cli_gates_notify_sends_one_summary(research_env, capsys, monkeypatch):
+    from bot.notify import Notifier
+
+    env = research_env
+    sent: list[str] = []
+    monkeypatch.setattr(Notifier, "_send_async", lambda self, text: sent.append(text))
+    base = ["-c", env["cfg"], "research", "gates", "--csv", env["csv"], "--grid", "fast=5,8", "--gates", "1"]
+    base += ["--train-days", "35", "--out", env["out"], "--ledger", env["ledger"], "--notify"]
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+    run.main(base)
+    assert "notify: TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set - skipped" in capsys.readouterr().out
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
+    run.main(base)
+    assert len(sent) == 1 and sent[0].startswith("🔬 research ema_cross") and "1 in_sample" in sent[0]

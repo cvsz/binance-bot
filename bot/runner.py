@@ -21,10 +21,12 @@ from .risk import RiskManager
 from .store import Store
 from .strategies import build_strategy
 from .venues import get_venue
+from .watchdog import SystemdNotifier
 
 log = logging.getLogger(__name__)
 
 MAX_BACKOFF = MAX_BACKOFF_SECONDS
+NOTIFY_FLUSH_SECONDS = 10.0  # how long shutdown waits for the last alerts to be delivered
 # FATAL_ERRORS is imported from bot.errors; auth-type errors stop the bot instead
 # of hammering the API (kept as a module attribute for existing callers/tests).
 
@@ -59,13 +61,16 @@ class Runner:
         store: Store | None = None,
         notifier=None,
         real_money: bool = False,
+        systemd: SystemdNotifier | None = None,
     ):
         if mode not in ("paper", "live"):
             raise ValueError(f"mode must be 'paper' or 'live', got {mode!r}")
         self.cfg, self.mode, self.real_money = cfg, mode, real_money
         self.ex = exchange or make_exchange(cfg, authenticated=(mode == "live"))
         self.strategy = build_strategy(cfg.strategy, cfg.strategy_params)
+        self._owns_store = store is None  # a store we opened holds the DB lock: release it on exit
         self.store = store or Store(db_path_for(cfg, mode))
+        self.systemd = systemd or SystemdNotifier()
         if broker is None:
             broker = (
                 LiveBroker(self.ex, cfg.symbol)
@@ -267,25 +272,35 @@ class Runner:
         )
 
     def run(self) -> int:
-        if self.mode == "live":
-            check_live_allowed(self.cfg, self.real_money)  # defense in depth: CLI checks too
-        signal.signal(signal.SIGINT, self._handle_stop)
-        signal.signal(signal.SIGTERM, self._handle_stop)
-        self.restore()
-        self.engine.notifier.send(
-            f"[{self.engine.mode}] bot started {self.cfg.symbol} {self.cfg.timeframe} strategy={self.cfg.strategy}"
-        )
-        backoff: float = float(self.cfg.poll_seconds)
-        while not self._stop:
-            backoff = self.tick(backoff)
-            if self._stop:
-                break
-            self._sleep(backoff)
-        self.engine.save()
-        self.engine.notifier.send(
-            f"[{self.engine.mode}] bot stopped" + (f" (exit code {self.exit_code})" if self.exit_code else "")
-        )
-        return self.exit_code
+        try:
+            if self.mode == "live":
+                check_live_allowed(self.cfg, self.real_money)  # defense in depth: CLI checks too
+            signal.signal(signal.SIGINT, self._handle_stop)
+            signal.signal(signal.SIGTERM, self._handle_stop)
+            self.restore()
+            self.engine.notifier.send(
+                f"[{self.engine.mode}] bot started {self.cfg.symbol} {self.cfg.timeframe} strategy={self.cfg.strategy}"
+            )
+            self.systemd.ready(f"{self.engine.mode} {self.cfg.symbol} {self.cfg.timeframe}")
+            backoff: float = float(self.cfg.poll_seconds)
+            while not self._stop:
+                backoff = self.tick(backoff)
+                self.systemd.ping()
+                if self._stop:
+                    break
+                self._sleep(backoff)
+            self.engine.save()
+            self.engine.notifier.send(
+                f"[{self.engine.mode}] bot stopped" + (f" (exit code {self.exit_code})" if self.exit_code else "")
+            )
+            return self.exit_code
+        finally:
+            self.systemd.stopping()
+            flush = getattr(self.engine.notifier, "flush", None)
+            if callable(flush) and not flush(NOTIFY_FLUSH_SECONDS):
+                log.warning("some notifications were still being sent at shutdown")
+            if self._owns_store:
+                self.store.close()
 
     def tick(self, backoff: float) -> float:
         """One guarded step. Returns the delay before the next one."""
@@ -322,6 +337,7 @@ class Runner:
     def _sleep(self, seconds: float) -> None:
         end = time.time() + seconds
         while not self._stop and time.time() < end:
+            self.systemd.ping()  # an idle loop is a live loop; only a stuck step() misses pings
             time.sleep(0.5)
 
     def _handle_stop(self, *_):

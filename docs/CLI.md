@@ -33,7 +33,7 @@ python run.py [-c CONFIG] [-v] <command> [options]
 |---|---|
 | 0 | สำเร็จ / healthy / ไม่มีอะไรต้องทำ |
 | 1 | ไม่พบสถานะ/DB (`status`, `resume`, `backup`), ไม่ healthy (`health`) |
-| 2 | config ผิด, ปฏิเสธการเริ่ม live (ขาด key/ประตูเงินจริง), dashboard bind นอก localhost โดยไม่มี token |
+| 2 | config ผิด, ปฏิเสธการเริ่ม live (ขาด key/ประตูเงินจริง), DB ของโหมดนั้นถูกบอทอีกตัวใช้อยู่, dashboard bind นอก localhost โดยไม่มี token |
 | 3 | บอทหยุดเองเพราะ error ร้ายแรง (API key ใช้ไม่ได้, บัญชีถูกระงับ, symbol ผิด) |
 
 `research gates`: 0 = ผ่านทุก gate ที่ขอ, 1 = มี gate ไม่ผ่าน, 2 = ข้อมูล/พารามิเตอร์ผิด · `research holdout`: 0 = ผ่าน, 1 = ไม่ผ่าน, 2 = ปฏิเสธเพราะ holdout ช่วงนี้ถูกดูไปแล้ว (หรือ input ผิด)
@@ -58,6 +58,7 @@ python run.py [-c CONFIG] [-v] <command> [options]
 | `--seed`, `--workers` | `42`, `1` | `--workers 0` = จำนวน CPU − 1; ผลเหมือนกันทุกจำนวน worker |
 | `--no-stop` | ปิด | รันทุก gate แม้ gate ก่อนหน้าไม่ผ่าน |
 | `--out`, `--ledger` | `reports/research`, `data/research.db` | ที่เก็บ report / ledger ของทุกการทดสอบ |
+| `--notify` | ปิด | ส่งสรุปผล 1 ข้อความทาง Telegram (ใช้ `TELEGRAM_*` ใน `.env` ชุดเดียวกับบอท) |
 | `research fdr --q Q` | `0.10` | Benjamini–Hochberg ข้ามทุกการทดสอบใน ledger (แยก gate 2/4) |
 | `research holdout --csv FILE --holdout-from DATE --param …` | `--min-trades 10` | ประเมินค่าเดียวบน holdout ครั้งเดียว; `--force` = ยอมใช้ซ้ำ (ถูกบันทึก) |
 
@@ -88,6 +89,8 @@ python run.py [-c CONFIG] [-v] <command> [options]
 | `HOLDOUT_FROM` | — | research, research-holdout |
 | `WORKERS`, `SEED`, `OBJECTIVE` | `1`, `42`, `profit_factor` | research |
 | `Q` / `LEDGER` | `0.10` / `data/research.db` | research-fdr / ทุกคำสั่ง research |
+| `NOTIFY` | — | research: `1` = ส่งสรุปผลทาง Telegram (`--notify`) |
+| `UNIT_DIR` | `~/.config/systemd/user` | service-install, service-uninstall |
 | `PYTHON` / `VENV` | `python3` / `.venv` | install |
 | `COMPOSE` / `IMAGE` | `docker compose` / `binance-bot:local` | Docker targets |
 
@@ -115,6 +118,7 @@ python run.py [-c CONFIG] [-v] <command> [options]
 | | `live-real` | เงินจริง ต้องมี `CONFIRM=YES_I_ACCEPT_THE_RISK` + ประตูใน `.env` |
 | | `status`, `health`, `resume`, `dashboard` | ตาม `run.py` |
 | tmux | `start`, `stop`, `restart`, `attach`, `logs`, `ps` | รันเบื้องหลัง — ดู [OPERATIONS.md](OPERATIONS.md#tmux-make-start) |
+| systemd | `service-install`, `service-status`, `service-logs`, `service-stop`, `service-uninstall` | 24/7 เป็น user service (`MODE=paper\|live`, ไม่มีเงินจริง) พร้อม watchdog — ดู [OPERATIONS.md](OPERATIONS.md#systemd) |
 | | `errors` | 50 บรรทัด WARNING/ERROR/HALTED ล่าสุดจาก log ทั้งหมด |
 | Data | `public-data` | โหลด klines จาก `data.binance.vision` → CSV (`SYMBOL`/`INTERVAL`/`DAYS` หรือ `START`/`END`, `DATA_FILE`) ตรวจ SHA-256 ทุกไฟล์ แล้วใช้ `make backtest CSV=…` |
 | | `backup` | backup ทุก DB (ปลอดภัยขณะบอทรัน) |

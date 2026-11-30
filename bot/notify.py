@@ -29,6 +29,7 @@ class Notifier:
         self.dedupe_seconds = dedupe_seconds
         self._last_sent: OrderedDict[str, float] = OrderedDict()
         self._send_lock = threading.Lock()
+        self._pending: list[threading.Thread] = []
 
     @property
     def enabled(self) -> bool:
@@ -57,6 +58,23 @@ class Notifier:
             return
         thread = threading.Thread(target=self._send_async, args=(text,), daemon=True)
         thread.start()
+        with self._send_lock:
+            self._pending = [t for t in self._pending if t.is_alive()] + [thread]
+
+    def flush(self, timeout: float = 10.0) -> bool:
+        """Wait (bounded) for messages still being sent; True when none is left.
+
+        Sends run on daemon threads, which die with the process: without this, the last
+        alerts before an exit ("STOPPED - fatal error", "bot stopped") were usually lost.
+        """
+        deadline = time.monotonic() + timeout
+        with self._send_lock:
+            pending = list(self._pending)
+        for thread in pending:
+            thread.join(max(0.0, deadline - time.monotonic()))
+        with self._send_lock:
+            self._pending = [t for t in self._pending if t.is_alive()]
+            return not self._pending
 
     def _send_async(self, text: str) -> None:
         try:

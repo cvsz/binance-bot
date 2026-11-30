@@ -53,7 +53,7 @@ endef
 # foreground, or docker) - matched on the process command line, not on the tmux session name
 define check_stopped
 @if pids=$$(pgrep -f "run[.]py( -c [^ ]+)?( -v)? $(MODE)( |$$)"); then \
-	echo "a $(MODE) bot is running (pid $$(echo $$pids | tr '\n' ' ')) - stop it first (make stop / make down)"; exit 1; fi
+	echo "a $(MODE) bot is running (pid $$(echo $$pids | tr '\n' ' ')) - stop it first (make stop / make down / make service-stop)"; exit 1; fi
 @if [ -n "$(HAVE_DOCKER)" ] && [ -n "$$($(COMPOSE) ps -q bot 2>/dev/null)" ]; then \
 	echo "bot container is up - run: make down"; exit 1; fi
 endef
@@ -269,6 +269,40 @@ errors: ## Show recent warnings/errors from all bot logs
 ps: ## List running bot tmux sessions
 	@tmux ls 2>/dev/null | grep '^binance-bot' || echo "no bot sessions"
 
+##@ 24/7 service (systemd user unit, Linux / WSL2 - docs/OPERATIONS.md#systemd)
+SERVICE   = binance-bot@$(MODE).service
+UNIT_DIR ?= $(HOME)/.config/systemd/user
+
+.PHONY: service-install
+service-install: $(STAMP) require-config ## Install, enable and start the bot as a systemd user service (MODE=paper|live, never real money)
+	$(call check_mode)
+	@command -v systemctl >/dev/null 2>&1 || { echo "systemctl not found (WSL2: enable systemd first - docs/OPERATIONS.md#systemd)"; exit 1; }
+	$(call check_stopped)
+	@mkdir -p $(UNIT_DIR)
+	@sed 's|@REPO@|$(CURDIR)|g' deploy/systemd/binance-bot@.service > $(UNIT_DIR)/binance-bot@.service
+	systemctl --user daemon-reload
+	systemctl --user enable --now $(SERVICE)
+	@echo "started $(SERVICE) -> make service-status MODE=$(MODE)"
+	@echo "keep it running after you log out / close WSL: sudo loginctl enable-linger $$USER"
+
+.PHONY: service-status
+service-status: ## systemd status of the bot service (MODE=paper|live)
+	-systemctl --user --no-pager status $(SERVICE)
+
+.PHONY: service-logs
+service-logs: ## Follow the bot service journal (MODE=paper|live)
+	journalctl --user -u $(SERVICE) -f -n 100
+
+.PHONY: service-stop
+service-stop: ## Stop the service gracefully (state saved; still starts at the next boot)
+	systemctl --user stop $(SERVICE)
+
+.PHONY: service-uninstall
+service-uninstall: ## Stop and disable the service for MODE (removes the unit when no instance is left)
+	-systemctl --user disable --now $(SERVICE)
+	@if [ -z "$$(systemctl --user list-units --all --no-legend 'binance-bot@*' 2>/dev/null)" ]; then rm -f $(UNIT_DIR)/binance-bot@.service; fi
+	systemctl --user daemon-reload
+
 ##@ Data
 .PHONY: public-data
 public-data: $(STAMP) ## Download Binance public klines -> CSV for backtest (SYMBOL/INTERVAL/DAYS or START/END)
@@ -329,6 +363,7 @@ SEED         ?= 42
 OBJECTIVE    ?= profit_factor
 Q            ?= 0.10
 LEDGER       ?= data/research.db
+NOTIFY       ?=
 
 .PHONY: research
 research: $(STAMP) require-config ## 4-gate validation: CSV=... GRID="fast=5,9,13 slow=21,34,55" (WORKERS, HOLDOUT_FROM, ...)
@@ -336,7 +371,7 @@ research: $(STAMP) require-config ## 4-gate validation: CSV=... GRID="fast=5,9,1
 	$(RUN) $(VERBOSE_FLAG) research gates --csv $(CSV) $(foreach g,$(GRID),--grid $(g)) $(foreach p,$(PARAMS),--param $(p)) \
 	    --gates $(GATES) --perms $(PERMS) --wf-perms $(WF_PERMS) --train-days $(TRAIN_DAYS) --test-days $(TEST_DAYS) \
 	    $(if $(HOLDOUT_FROM),--holdout-from $(HOLDOUT_FROM),) --workers $(WORKERS) --seed $(SEED) --objective $(OBJECTIVE) \
-	    --out $(OUT)/research --ledger $(LEDGER)
+	    --out $(OUT)/research --ledger $(LEDGER) $(if $(filter 1 yes true,$(NOTIFY)),--notify,)
 
 .PHONY: research-fdr
 research-fdr: $(STAMP) require-config ## False-discovery control over every permutation test in the ledger (Q=0.10)

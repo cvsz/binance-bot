@@ -74,6 +74,7 @@ def cmd_backtest(cfg, args) -> int:
 
 
 def cmd_run(cfg, args, mode: str) -> int:
+    from bot.lock import LockError
     from bot.runner import Runner
 
     if mode == "live":
@@ -84,7 +85,17 @@ def cmd_run(cfg, args, mode: str) -> int:
             return 2
         if not cfg.testnet:
             print("!!! REAL-MONEY MODE: orders will use real funds on Binance !!!", file=sys.stderr)
-    return Runner(cfg, mode, real_money=getattr(args, "real_money", False)).run()
+    try:
+        runner = Runner(cfg, mode, real_money=getattr(args, "real_money", False))
+    except LockError as exc:
+        # another bot instance owns this mode's database (tmux, Docker or a systemd service):
+        # exit 2 so supervisors do not restart into the same conflict
+        print(
+            f"refusing to start {mode}: database in use by another bot instance ({exc}) - stop it first",
+            file=sys.stderr,
+        )
+        return 2
+    return runner.run()
 
 
 def cmd_health(cfg, args) -> int:
@@ -282,7 +293,27 @@ def cmd_research_gates(cfg, args) -> int:
     for name in report["not_run"]:
         print(f"  {name:<19} not run (an earlier gate failed)")
     print(f"\nverdict: {report['verdict']}\n  report -> {target / 'summary.md'}\n  ledger -> {args.ledger}")
+    if args.notify:
+        _notify_research(report, target / "summary.md")
     return 0 if report["verdict"] == "PASS" else 1
+
+
+def _notify_research(report: dict, summary: Path) -> None:
+    """Morning brief: one Telegram message per research run (same channel as trading alerts)."""
+    from bot.notify import Notifier
+
+    notifier = Notifier()
+    if not notifier.enabled:
+        print("  notify: TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set - skipped")
+        return
+    setup, data = report["setup"], report["data"]
+    lines = [f"🔬 research {setup['strategy']} {setup['symbol']} {data['timeframe']}: {report['verdict']}"]
+    lines += [f"{g['gate']} {g['name']}: {'PASS' if g['passed'] else 'FAIL'} - {g['reason']}" for g in report["gates"]]
+    lines += [f"{name}: not run" for name in report["not_run"]]
+    lines.append(f"report: {summary}")
+    notifier.send("\n".join(lines))
+    if not notifier.flush(10.0):
+        print("  notify: Telegram did not answer within 10s")
 
 
 def cmd_research_fdr(cfg, args) -> int:
@@ -420,6 +451,7 @@ def main(argv=None) -> int:
     g.add_argument("--no-stop", action="store_true", help="run every gate even after a failure")
     g.add_argument("--out", default="reports/research")
     g.add_argument("--ledger", default="data/research.db")
+    g.add_argument("--notify", action="store_true", help="send a summary to Telegram (TELEGRAM_* in .env)")
     fd = rsub.add_parser("fdr", help="Benjamini-Hochberg over every permutation test in the ledger")
     fd.add_argument("--q", type=float, default=0.10, help="target false discovery rate")
     fd.add_argument("--ledger", default="data/research.db")

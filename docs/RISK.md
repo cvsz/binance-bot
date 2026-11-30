@@ -32,7 +32,7 @@
 
 Stop/TP **ไม่ได้วางไว้บน Binance** — บอทเช็คราคาทุก `poll_seconds` แล้วส่ง market order เอง ผลคือ:
 
-- ถ้าบอท/เครื่อง/เน็ตดับ **stop ไม่ทำงาน** → ใช้ Docker `restart: unless-stopped` หรือ `make start` บนเครื่องที่เปิดตลอด และเปิด Telegram
+- ถ้าบอท/เครื่อง/เน็ตดับ **stop ไม่ทำงาน** → รันเป็น systemd service (`make service-install`: restart อัตโนมัติ + watchdog จับลูปค้าง, [OPERATIONS.md](OPERATIONS.md#systemd)) หรือ Docker บนเครื่องที่เปิดตลอด และเปิด Telegram
 - ราคาออกจริงอาจแย่กว่าระดับ stop ในตลาดที่ผันผวน (ระหว่างรอบ poll และ slippage ของ market order)
 
 <a id="halt-triggers"></a>

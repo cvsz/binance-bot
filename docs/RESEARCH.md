@@ -95,8 +95,10 @@ Exit code: 0 = ผ่านทุก gate ที่ขอ, 1 = มี gate ไ�
 
 ```cron
 # 21:15 ทุกคืน: อัปเดตข้อมูลถึงเมื่อวาน แล้วรัน gates (exit 1 = ไม่ผ่าน ซึ่งเป็นผลปกติ)
-15 21 * * * cd ~/binance-bot && make public-data SYMBOL=BTCUSDT INTERVAL=1h START=2022-01-01 DATA_FILE=data/research/BTCUSDT_1h.csv >> logs/research.log 2>&1 && make research CSV=data/research/BTCUSDT_1h.csv GRID="fast=5,9,13 slow=21,34,55" HOLDOUT_FROM=2026-06-01 WORKERS=2 >> logs/research.log 2>&1
+15 21 * * * cd ~/binance-bot && make public-data SYMBOL=BTCUSDT INTERVAL=1h START=2022-01-01 DATA_FILE=data/research/BTCUSDT_1h.csv >> logs/research.log 2>&1 && make research CSV=data/research/BTCUSDT_1h.csv GRID="fast=5,9,13 slow=21,34,55" HOLDOUT_FROM=2026-06-01 WORKERS=2 NOTIFY=1 >> logs/research.log 2>&1
 ```
+
+`NOTIFY=1` ส่งสรุปผล (verdict + เหตุผลของแต่ละ gate + path ของ report) ทาง Telegram ชุดเดียวกับบอท — เป็น "morning brief" ตอนเช้า
 
 ถ้าจะให้ AI agent (เช่น Claude Code แบบ headless) เป็นคนเลือกไอเดียและอ่านผล ให้มันเรียกได้เฉพาะ `make research*` และอ่าน `reports/research/` เท่านั้น: **ห้ามให้ agent ฝั่ง research มีสิทธิ์ส่งคำสั่งเทรด อ่าน `.env` หรือแก้ `config.yaml` ของบอทที่รันอยู่** การนำค่าที่ผ่าน gate ไปใช้จริงต้องผ่าน pull request และคนอนุมัติเสมอ (ดู [PRODUCTION.md](PRODUCTION.md))
 

@@ -29,6 +29,7 @@ tests/
   test_production.py  regression tests ของ production hardening (fill confirmation, stop reason, reconciliation, config, dashboard, kill switch)
   test_public_data.py  แปลง klines/µs→ms/CSV/checksum/ช่วงวันที่ (offline, ไม่ต่อเน็ต)
   test_research.py     bar permutation, objective, plateau, walk-forward, MCPT (ผลเหมือนกันทุกจำนวน worker), ledger/FDR, คำสั่ง research
+  test_service.py      systemd notify/watchdog (socket จริง), รอส่ง alert ตอนปิด, ปลด lock ของ DB, lock ข้ามรอบบูต
 docs/               เอกสาร
 scripts/            check_docs.py, check_secrets.py (make ci), fetch_public_data.py (make public-data)
 run.py              CLI

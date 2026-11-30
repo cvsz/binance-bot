@@ -36,11 +36,12 @@
 
 ## 3. Deployment
 
+**systemd (แนะนำสำหรับ 24/7 บน Linux/WSL2):** `make service-install MODE=live` → `make service-status MODE=live` → `make health MODE=live` ([OPERATIONS.md](OPERATIONS.md#systemd))
 **tmux (เครื่อง/VPS ส่วนตัว):** `make start MODE=live` → `make health MODE=live` → `make logs MODE=live`
 **Docker:** `mkdir -p data` ก่อน → `make up MODE=live` → `make dps` (healthcheck ทุก 60s, `restart: unless-stopped`)
 
 ข้อควรระวัง:
-- `make start` / `make up` **ไม่รองรับเงินจริง** (ตั้งใจ) — เงินจริงต้อง `make live-real CONFIRM=YES_I_ACCEPT_THE_RISK` ใน foreground เท่านั้น
+- `make start` / `make up` / `make service-install` **ไม่รองรับเงินจริง** (ตั้งใจ) — เงินจริงต้อง `make live-real CONFIRM=YES_I_ACCEPT_THE_RISK` ใน foreground เท่านั้น
 - หนึ่งคู่เทรดต่อหนึ่งโปรเซส ถ้าต้องการหลายเหรียญใช้ config + `db_path` แยก (ดู [CONFIGURATION.md](CONFIGURATION.md))
 - ติดตั้ง `adjustForTimeDifference` ไว้แล้ว แต่ถ้าเจอ `-1021` ให้แก้นาฬิกา (ดู [TROUBLESHOOTING.md](TROUBLESHOOTING.md))
 

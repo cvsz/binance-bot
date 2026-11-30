@@ -52,7 +52,8 @@ Venue (`bot/venues.py`) จับคู่ `exchange.name` กับ ccxt class 
 | `bot/permutation.py` | bar permutation (log space, สลับ gap และรูปทรงแท่งแยกกัน) | numpy, pandas |
 | `bot/ledger.py` | SQLite ledger ของทุกการทดสอบ + Benjamini–Hochberg | sqlite3 |
 | `bot/research_report.py` | `report.json`, `summary.md`, CSV และแถว ledger จากผลของ gate | `research`, `ledger` |
-| `bot/runner.py` | ลูป paper/live: ดึงแท่งเทียน, ตรวจแท่งใหม่, เรียก engine, heartbeat, จัดการ error/backoff, signal handling | ccxt, `engine`, `data` |
+| `bot/runner.py` | ลูป paper/live: ดึงแท่งเทียน, ตรวจแท่งใหม่, เรียก engine, heartbeat, จัดการ error/backoff, signal handling, แจ้ง systemd (READY/WATCHDOG/STOPPING), รอส่ง alert สุดท้าย และปลด lock ของ DB ตอนจบ | ccxt, `engine`, `data`, `watchdog` |
+| `bot/watchdog.py` | `SystemdNotifier`: sd_notify ผ่าน `NOTIFY_SOCKET` (no-op ถ้าไม่ได้รันใต้ systemd) | socket |
 | `bot/data.py` | ดึง OHLCV แบบแบ่งหน้า, ตัดแท่งที่ยังไม่ปิด, โหลด CSV | pandas |
 | `bot/store.py` | SQLite: ตาราง trades/state/equity, เขียนหลาย key ใน transaction เดียว, โหมด read-only | sqlite3 |
 | `bot/notify.py` | ส่ง Telegram (ไม่บังคับ) + กันข้อความซ้ำ | urllib |
@@ -114,7 +115,9 @@ sequenceDiagram
 
 การแยกประเภทอยู่ใน `bot/errors.py` (port pattern จาก zksato ภายใต้ MIT) — ดู [SECURITY.md](SECURITY.md#fail-closed-order-outcomes)
 
-SIGINT/SIGTERM → ตั้ง flag หยุด, บันทึกสถานะ, ส่งข้อความ "bot stopped" แล้วออก
+SIGINT/SIGTERM → ตั้ง flag หยุด, บันทึกสถานะ, ส่งข้อความ "bot stopped" แล้วออก — ก่อนออกจะรอให้ข้อความที่ค้างส่งเสร็จ (สูงสุด 10 วินาที) และปลด lock ของ DB ที่ Runner เปิดเอง
+
+ใต้ systemd (`Type=notify`): ส่ง `READY=1` หลัง `restore()`, ส่ง `WATCHDOG=1` ทั้งหลังแต่ละ tick และระหว่างรอ (ลูปที่ว่างคือลูปที่ยังทำงาน — มีเพียง `step()` ที่ค้างเท่านั้นที่ทำให้ ping หาย) และ `STOPPING=1` ตอนปิด
 
 ## การส่งคำสั่งแบบ live (`LiveBroker`)
 

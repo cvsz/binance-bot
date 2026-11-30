@@ -24,6 +24,7 @@ make check        # lint + tests ต้องผ่าน
 |---|---|---|
 | Foreground | `make paper` / `make live` | ทดลอง ดู log สด (Ctrl+C หยุด) |
 | เบื้องหลังด้วย tmux | `make start MODE=paper` | WSL/เครื่องส่วนตัว — ไม่ตายเมื่อปิด SSH |
+| systemd user service | `make service-install MODE=paper` | **24/7 บน Linux/WSL2** — เริ่มเองหลังรีบูต, restart เมื่อ crash, watchdog จับลูปค้าง ([ด้านล่าง](#systemd)) |
 | Docker Compose | `make up` | 24/7 บน VPS — รีสตาร์ทอัตโนมัติ + healthcheck |
 
 ### tmux (`make start`)
@@ -41,6 +42,55 @@ make restart MODE=paper
 - `make start` ไม่ยอมเริ่มซ้ำถ้า session ยังอยู่ และไม่รองรับเงินจริง (ใช้ `make live-real` แบบ foreground หรือ Docker)
 - tmux ไม่รอดการรีบูตเครื่อง/`wsl --shutdown` — หลังรีบูตต้อง `make start` ใหม่ (สถานะเดิมใน DB ยังอยู่)
 
+<a id="systemd"></a>
+### systemd user service (`make service-install`) — แนะนำสำหรับ 24/7
+
+```bash
+make service-install MODE=paper   # ติดตั้ง ~/.config/systemd/user/binance-bot@.service แล้ว enable + start
+make service-status MODE=paper    # สถานะ (active/failed, PID, สถานะล่าสุด)
+make service-logs MODE=paper      # journalctl -f (log เป็น JSON)
+make health MODE=paper            # heartbeat ใน DB ยังสดอยู่ไหม
+make service-stop MODE=paper      # SIGTERM → บันทึกสถานะแล้วปิด (เหมือน make stop) — ยัง enable อยู่ เริ่มเองรอบบูตถัดไป
+make service-uninstall MODE=paper # หยุด + disable
+sudo loginctl enable-linger $USER # ครั้งเดียว: ให้ user service รันต่อแม้ไม่ได้ login / ปิด terminal
+```
+
+Unit ([`deploy/systemd/binance-bot@.service`](../deploy/systemd/binance-bot@.service)) ทำงานแบบนี้:
+
+| เหตุการณ์ | พฤติกรรม |
+|---|---|
+| crash / exception ที่ไม่คาดคิดจนโปรเซสตาย | restart อัตโนมัติทุก 30 วินาที ไม่จำกัดจำนวนครั้ง (ทนเน็ต/exchange ล่มนานๆ) |
+| ลูปค้าง (เช่น network call ไม่ timeout) | บอทส่ง watchdog ping ให้ systemd ตลอดแม้ช่วงรอ ถ้าเงียบเกิน 5 นาที systemd kill แล้ว restart — ตอนเริ่มใหม่ `restore()` เทียบกระเป๋ากับ position ที่บันทึกไว้ก่อนเทรดต่อ |
+| exit 2 (config ผิด, ประตู live ไม่ผ่าน, DB ถูกบอทอีกตัวใช้อยู่) / exit 3 (API key ใช้ไม่ได้, บัญชีถูกระงับ) | **ไม่ restart** — การรันซ้ำไม่ช่วย ให้คนแก้ (Telegram แจ้งแล้ว) |
+| `systemctl stop` / รีบูต | SIGTERM → บันทึกสถานะ → ส่งข้อความ `bot stopped` (รอส่งให้เสร็จสูงสุด 10 วินาที) → ปลด lock ของ DB |
+
+- `MODE=live` = testnet ตาม `exchange.testnet: true` — service **ไม่มีทางใช้เงินจริง** เพราะไม่ส่ง `--real-money` (ถ้า `testnet: false` บอทจะปฏิเสธด้วย exit 2 และ unit หยุดอยู่)
+- ห้ามรันโหมดเดียวกันซ้อนกันหลายวิธี: `service-install` ปฏิเสธถ้ามีบอทโหมดนั้นรันอยู่ใน tmux/Docker และบอทตัวที่สองจะได้ `database in use by another bot instance` (exit 2)
+- อัปเดตโค้ด: `make service-stop` → `git pull` → `make install` → `make ci` → `make service-install` (เขียน unit ใหม่และเริ่ม)
+
+**WSL2** (Windows 11) — ต้องให้ systemd และ distro ทำงานตลอด ตาม [เอกสาร Microsoft](https://learn.microsoft.com/windows/wsl/wsl-config):
+
+1. เปิด systemd: ใน WSL แก้ `/etc/wsl.conf` (ด้วย `sudo`) ให้มี
+
+   ```ini
+   [boot]
+   systemd=true
+   ```
+
+2. กัน distro ดับเองเมื่อไม่มี terminal เปิด: ใน Windows แก้ `%UserProfile%\.wslconfig`
+
+   ```ini
+   [general]
+   instanceIdleTimeout=-1
+   ```
+
+   (`-1` = ปิดการ shutdown อัตโนมัติของ distro; ค่าเริ่มต้นคือ 15,000 ms) แล้ว `wsl --shutdown` รอราว 8 วินาที เปิด WSL ใหม่ให้ค่ามีผล — ถ้า VM ยังดับเองให้ดูค่า `vmIdleTimeout` ใน section `[wsl2]` ด้วย
+3. ให้ WSL เริ่มเองหลัง Windows บูต: สร้างงานใน Task Scheduler ที่ trigger ตอน log on/startup รัน `wsl.exe -d <distro> --exec /bin/true` — systemd + linger จะเริ่ม service ให้เอง
+4. ปิด sleep/hibernate ของ Windows ตอนเสียบไฟ และตั้ง Active hours ของ Windows Update — หลัง Windows รีบูต งานในข้อ 3 จะพาบอทกลับมา
+5. ตรวจ: ปิดทุก terminal รอ 1–2 นาที แล้ว `make service-status` จากอีก session ต้องยัง `active (running)`
+
+> เครื่องที่บ้านยังมีความเสี่ยงไฟดับ/เน็ตหลุด และ IP บ้านอาจเปลี่ยนจน IP whitelist ของ API key ใช้ไม่ได้ (exit 3) — สำหรับเงินจริงพิจารณา VPS ที่มี IP คงที่ และ **stop ทำงานเฉพาะตอนบอทรันอยู่** เสมอ ([RISK.md](RISK.md#bot-side-stops))
+
 ### Docker Compose (`make up`)
 
 ```bash
@@ -54,6 +104,8 @@ make down        # หยุด (data/ ไม่ถูกลบ)
 - โหมด: `make up MODE=live` (ตั้ง `BOT_MODE` ให้ compose ทั้ง command และ healthcheck) — เงินจริงผ่าน compose ไม่รองรับ (ไม่มี `--real-money`)
 - dashboard ใน Docker ต้องตั้ง `DASHBOARD_TOKEN` ใน `.env` และเปิดที่ `http://localhost:8080/?token=<ค่า>`
 - log ถูกหมุนเวียนอัตโนมัติ (10 MB × 5 ไฟล์ต่อ service)
+- `restart: unless-stopped` restart เมื่อโปรเซสตายเท่านั้น — Docker Compose **ไม่ restart container ที่ `unhealthy`** (เช่นลูปค้างแต่โปรเซสยังอยู่) และ restart แม้ exit 2/3 ซึ่ง restart ไม่ช่วย ถ้าต้องการ watchdog ให้ใช้ systemd ด้านบน
+- container ของบอทมี `hostname` คงที่ (`binance-bot-<mode>`) เพราะ lock ของ DB จำ host ไว้ — container ที่ถูกสร้างใหม่ (`make up` หลัง rebuild) จึงยังเริ่มได้
 
 ### Dashboard
 
@@ -132,6 +184,7 @@ make stop MODE=live            # หรือ make down สำหรับ Docke
 
 ### เครื่องดับ/รีบูต
 
+- systemd: กลับมาเองหลังบูต (ต้อง `enable-linger`; WSL ต้องตั้งตามหัวข้อ [systemd](#systemd)) — lock ของ DB จากรอบบูตก่อนถูกถือว่าค้างและถูกเอาคืนอัตโนมัติ
 - Docker: กลับมาเองเมื่อ Docker daemon เริ่ม
 - tmux: `make start MODE=…` ใหม่ แล้ว `make status` ตรวจไม้ที่เปิด
 
