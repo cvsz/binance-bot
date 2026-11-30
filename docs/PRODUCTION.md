@@ -9,6 +9,8 @@
 | ตรวจ | คำสั่ง | เกณฑ์ผ่าน |
 |---|---|---|
 | Lint | `make lint` | `All checks passed!` |
+| Format | `make format-check` | `… files already formatted` |
+| Types | `make typecheck` | `Success: no issues found` |
 | เอกสาร | `make docs-check` | `0 broken link(s)` |
 | ความลับ | `make secrets-check` | `0 problem(s)` (ตรวจทั้งไฟล์ปัจจุบันและ git history) |
 | ทดสอบ | `make test` | ทุก test ผ่าน (ไม่มี test ใดแตะ network) |
