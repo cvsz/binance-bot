@@ -17,6 +17,9 @@
 - Docker healthcheck, log rotation, `.dockerignore`, `constraints.txt` (เวอร์ชันที่ผ่านเทส), `pyproject.toml` (pytest + ruff)
 - Regression tests 68 รายการ (รวม 94) — ครอบ fill reconciliation, stop reason, trailing, resume, config, dashboard, kill switch, atomic save
 
+### Changed
+- **backtest เร็วขึ้น ~5 เท่า** (35,000 แท่ง: 0.52 → 0.11 วินาทีบนเครื่องทดสอบ) — loop ใช้ array และ timestamp ที่ format ไว้ล่วงหน้าแทนการ lookup ด้วย label ทีละแท่ง; Engine ได้ค่าชุดเดิมทุกแท่ง (test `test_fast_backtest_loop_matches_reference_loop` เทียบ equity/trades กับ loop เดิมแบบตรงทุกค่า) — จำเป็นสำหรับ research gates ที่รัน backtest หลายพันครั้ง
+
 ### Removed
 - **โค้ด server-side stop-loss/take-profit (OCO) จาก 889271e (PR #6)** — ไม่เคยวางออเดอร์ได้จริง: `LiveBroker.create_stop_loss_order()` เรียก `ccxt.create_order(**{"quantity": …, "stopPrice": …})` ซึ่ง ccxt ไม่รับ → `TypeError` หลัง market buy ทุกครั้ง ทำให้แถว `buy` ไม่ถูกบันทึกและได้ alert "unexpected error" ทุกครั้งที่เข้าไม้ และมีบั๊กแฝง (`cancel_order(symbol, id)` สลับ argument → `BadSymbol` ทำให้บอทหยุด, `fetch_order("", …, {"id": …})` ผิด API, ไม่จัดการเหรียญที่ stop ฝั่ง exchange lock ไว้ ซึ่งจะทำให้การขายของบอทกลายเป็น `missing`) — position ยังได้รับการป้องกันด้วย stop ฝั่งบอทเหมือนเดิม ([RISK.md](docs/RISK.md#bot-side-stops)); แนวทางที่ถูกต้องอยู่ใน [DEVELOPMENT.md](docs/DEVELOPMENT.md) หัวข้อจุดที่ควรพัฒนาต่อ
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import cast
 
 import pandas as pd
 
@@ -27,8 +26,18 @@ class BacktestResult:
     stats: dict
 
 
+TS_FORMAT = "%Y-%m-%d %H:%M"
+
+
 def _ts(idx) -> str:
-    return str(pd.Timestamp(idx).strftime("%Y-%m-%d %H:%M"))
+    return str(pd.Timestamp(idx).strftime(TS_FORMAT))
+
+
+def _stamps(index: pd.Index) -> list[str]:
+    """Bar timestamps as the Engine expects them (same text as `_ts`, computed in bulk)."""
+    if isinstance(index, pd.DatetimeIndex):
+        return [str(s) for s in index.strftime(TS_FORMAT)]
+    return [_ts(idx) for idx in index]
 
 
 def run_backtest(
@@ -42,21 +51,21 @@ def run_backtest(
 ) -> BacktestResult:
     if len(df) <= strategy.warmup + 2:
         raise ValueError(f"need more than {strategy.warmup + 2} candles for this strategy, got {len(df)}")
-    signals = strategy.signals(df)
+    signals = strategy.signals(df).reindex(df.index).to_numpy()
     broker = PaperBroker(starting_quote, fee_pct, slippage_pct)
     engine = Engine(symbol, broker, RiskManager(risk_cfg), Store(), mode="backtest", batch_mode=True)
 
+    # Plain arrays and pre-formatted timestamps: per-bar pandas label lookups and
+    # strftime calls dominated the loop. The Engine sees exactly the same values.
+    opens, highs, lows, closes = (df[c].to_numpy(dtype=float) for c in ("open", "high", "low", "close"))
+    stamps = _stamps(df.index)
     equity = []
     pending = HOLD
-    for idx, bar in zip(df.index, df.itertuples(index=False), strict=True):
-        ts = _ts(idx)
-        open_price = cast(float, bar.open)
-        high_price = cast(float, bar.high)
-        low_price = cast(float, bar.low)
-        close_price = cast(float, bar.close)
+    for i, ts in enumerate(stamps):
+        open_price, close_price = float(opens[i]), float(closes[i])
         engine.on_signal(ts, pending, open_price, mark_price=close_price)
-        engine.on_price(ts, low_price, high_price, open_=open_price)
-        pending = int(signals.loc[idx])
+        engine.on_price(ts, float(lows[i]), float(highs[i]), open_=open_price)
+        pending = int(signals[i])
         equity.append(engine.equity(close_price))
     engine.save(force=True)  # persist final state once, not every bar
 
