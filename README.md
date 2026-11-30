@@ -17,6 +17,7 @@
 - **Venue**: `binance` (ค่าเริ่มต้น), `binanceus` หรือ `binanceth` ตั้งใน `exchange.name` — key/DB แยกตาม venue อัตโนมัติ (TH ใช้ adapter เฉพาะ เป็น **เงินจริงเท่านั้น** ไม่มี testnet ต้องผ่าน `--real-money`)
 - **กลยุทธ์**: `ema_cross` (ตามเทรนด์ EMA ตัดกัน + กรอง RSI) และ `rsi_reversion` (ซื้อตอน RSI ฟื้นจาก oversold ในขาขึ้น) — เพิ่มเองได้ใน `bot/strategies.py`
 - **บริหารความเสี่ยง**: คำนวณขนาดไม้จาก % ความเสี่ยงต่อไม้, stop-loss บังคับ, take-profit, trailing stop, จำกัดเงินต่อไม้, หยุดเปิดไม้เมื่อขาดทุนรายวันเกินกำหนด, จำกัดจำนวนไม้ต่อวัน, cooldown, และ kill switch เมื่อพอร์ตลดจากจุดสูงสุดเกิน `max_drawdown_halt_pct` (ไม่บังคับ)
+- **Research gates** (`make research`): ก่อนเชื่อผล backtest ใดๆ ตรวจ 4 ชั้น — optimize แบบ plateau, Monte Carlo permutation test, walk-forward และ walk-forward permutation test พร้อม ledger + แก้ multiple testing (FDR) และ holdout ที่เปิดได้ครั้งเดียว — ดู [docs/RESEARCH.md](docs/RESEARCH.md)
 - **ไม่มี lookahead**: สัญญาณใช้เฉพาะแท่งเทียนที่ปิดแล้ว, backtest ส่งคำสั่งที่ราคาเปิดของแท่งถัดไป (เหมือนของจริง) และคิดค่าธรรมเนียม + slippage
 - **ทนทาน**: บันทึกสถานะลง SQLite แบบ transaction เดียว (รีสตาร์ทแล้วทำต่อได้), retry เมื่อเน็ตหลุด, ลูปไม่ตายเมื่อเจอ error ที่ไม่คาดคิด, หยุดทันทีเมื่อ API key ใช้ไม่ได้, ปิดอย่างปลอดภัยเมื่อกด Ctrl+C
 - **คำสั่งซื้อขายไม่หาย**: ทุกออเดอร์มี client order id ถ้าเน็ตหลุดหลังส่งออเดอร์ บอทจะค้นหาออเดอร์นั้นแทนการลืมไป ถ้ายืนยันสถานะไม่ได้จะ **หยุดเปิดไม้ใหม่** และแจ้งเตือนให้ตรวจบัญชี (รอบถัดไปพยายามคืนค่า sell ที่ fill จริงจาก client order id ก่อนขายซ้ำ)
@@ -29,7 +30,7 @@
 
 ## เอกสาร
 
-คู่มือครบชุดอยู่ใน [docs/](docs/README.md): [สถาปัตยกรรม](docs/ARCHITECTURE.md) · [การตั้งค่า](docs/CONFIGURATION.md) · [ความเสี่ยง](docs/RISK.md) · [กลยุทธ์](docs/STRATEGIES.md) · [Runbook](docs/OPERATIONS.md) · [ความพร้อม production](docs/PRODUCTION.md) · [ความปลอดภัย](docs/SECURITY.md) · [คำสั่ง](docs/CLI.md) · [การพัฒนา](docs/DEVELOPMENT.md) · [แก้ปัญหา](docs/TROUBLESHOOTING.md) — ประวัติการเปลี่ยนแปลง: [CHANGELOG.md](CHANGELOG.md)
+คู่มือครบชุดอยู่ใน [docs/](docs/README.md): [สถาปัตยกรรม](docs/ARCHITECTURE.md) · [การตั้งค่า](docs/CONFIGURATION.md) · [ความเสี่ยง](docs/RISK.md) · [กลยุทธ์](docs/STRATEGIES.md) · [Research gates](docs/RESEARCH.md) · [Runbook](docs/OPERATIONS.md) · [ความพร้อม production](docs/PRODUCTION.md) · [ความปลอดภัย](docs/SECURITY.md) · [คำสั่ง](docs/CLI.md) · [การพัฒนา](docs/DEVELOPMENT.md) · [แก้ปัญหา](docs/TROUBLESHOOTING.md) — ประวัติการเปลี่ยนแปลง: [CHANGELOG.md](CHANGELOG.md)
 
 ## เริ่มใช้งาน (Makefile)
 

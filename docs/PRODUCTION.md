@@ -24,6 +24,7 @@
 
 - [ ] `make ci` ผ่านบน commit ที่จะรันจริง (record commit hash ไว้)
 - [ ] Backtest หลายช่วง (ขาขึ้น/ขาลง/sideways) หลายเหรียญ ผลดีกว่า buy & hold หลังปรับความเสี่ยง และ profit factor > 1
+- [ ] กลยุทธ์/พารามิเตอร์ที่จะใช้ผ่าน research gates + FDR + holdout (เก็บ `run_id` และ ledger id ไว้คู่กับ commit hash) — [RESEARCH.md](RESEARCH.md)
 - [ ] Paper ≥ 1–2 สัปดาห์ และ testnet ≥ 1 สัปดาห์ ไม่มี `WARNING`/`ERROR` ที่อธิบายไม่ได้ (`make errors`)
 - [ ] ประตูเงินจริงครบ 4 ชั้น: `testnet: false` + key จริง + `--real-money` + `BOT_CONFIRM_REAL_MONEY=YES_I_ACCEPT_THE_RISK`
 - [ ] ใช้ **sub-account** ที่โอนเข้าเฉพาะเงินที่เสียได้, key ปิด Withdrawals/Futures, ผูก IP whitelist

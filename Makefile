@@ -312,8 +312,40 @@ reset-paper: $(STAMP) require-config ## Start paper trading fresh (old paper DB 
 	    else echo "no paper DB - already fresh"; fi
 
 .PHONY: clean-reports
-clean-reports: ## Delete generated backtest reports
+clean-reports: ## Delete generated backtest/research reports (the research ledger in data/ is kept)
 	rm -rf $(OUT)
+
+##@ Research (docs/RESEARCH.md)
+GRID         ?=
+PARAMS       ?=
+GATES        ?= 1,2,3,4
+PERMS        ?= 1000
+WF_PERMS     ?= 200
+TRAIN_DAYS   ?= 365
+TEST_DAYS    ?= 30
+HOLDOUT_FROM ?=
+WORKERS      ?= 1
+SEED         ?= 42
+OBJECTIVE    ?= profit_factor
+Q            ?= 0.10
+LEDGER       ?= data/research.db
+
+.PHONY: research
+research: $(STAMP) require-config ## 4-gate validation: CSV=... GRID="fast=5,9,13 slow=21,34,55" (WORKERS, HOLDOUT_FROM, ...)
+	@[ -n "$(CSV)" ] && [ -f "$(CSV)" ] || { echo "usage: make research CSV=reports/public_BTCUSDT_1h.csv GRID=\"fast=5,9,13 slow=21,34,55\" (make public-data first)"; exit 2; }
+	$(RUN) $(VERBOSE_FLAG) research gates --csv $(CSV) $(foreach g,$(GRID),--grid $(g)) $(foreach p,$(PARAMS),--param $(p)) \
+	    --gates $(GATES) --perms $(PERMS) --wf-perms $(WF_PERMS) --train-days $(TRAIN_DAYS) --test-days $(TEST_DAYS) \
+	    $(if $(HOLDOUT_FROM),--holdout-from $(HOLDOUT_FROM),) --workers $(WORKERS) --seed $(SEED) --objective $(OBJECTIVE) \
+	    --out $(OUT)/research --ledger $(LEDGER)
+
+.PHONY: research-fdr
+research-fdr: $(STAMP) require-config ## False-discovery control over every permutation test in the ledger (Q=0.10)
+	$(RUN) research fdr --q $(Q) --ledger $(LEDGER)
+
+.PHONY: research-holdout
+research-holdout: $(STAMP) require-config ## One look at the locked holdout: CSV=... HOLDOUT_FROM=YYYY-MM-DD PARAMS="fast=9 slow=21"
+	@[ -n "$(CSV)" ] && [ -f "$(CSV)" ] && [ -n "$(HOLDOUT_FROM)" ] || { echo "usage: make research-holdout CSV=... HOLDOUT_FROM=YYYY-MM-DD PARAMS=\"fast=9 slow=21\""; exit 2; }
+	$(RUN) research holdout --csv $(CSV) --holdout-from $(HOLDOUT_FROM) $(foreach p,$(PARAMS),--param $(p)) --ledger $(LEDGER)
 
 ##@ Docker
 .PHONY: docker-build

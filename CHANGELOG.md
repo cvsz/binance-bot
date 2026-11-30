@@ -5,6 +5,9 @@
 ## [Unreleased] — branch `audit/hardening`
 
 ### Added
+- **Research gates** (`run.py research`, `make research`, [docs/RESEARCH.md](docs/RESEARCH.md)): ตรวจว่ากลยุทธ์มี edge จริงก่อนใช้เงิน — (1) optimize grid บน train window แรกด้วยกฎ plateau (maximin ของเพื่อนบ้านใน grid), (2) in-sample Monte Carlo permutation test, (3) walk-forward, (4) walk-forward permutation test; ทุก backtest วิ่งผ่าน `Engine` ตัวเดียวกับ live พร้อมค่าธรรมเนียม/slippage; bar permutation แบบ vectorized (`bot/permutation.py`); กระจายหลาย process โดยผลไม่ขึ้นกับจำนวน worker; รายงาน `summary.md`/`report.json`/CSV ต่อการรัน
+- **Research ledger + FDR** (`bot/ledger.py`, `data/research.db`, `make research-fdr`): บันทึกทุกการทดสอบรวมที่ไม่ผ่าน แล้วใช้ Benjamini–Hochberg แก้ multiple testing ข้ามทุกไอเดียที่เคยลอง
+- **Locked holdout** (`--holdout-from`, `make research-holdout`): ตัดช่วงท้ายออกจากทุก gate และเปิดดูได้ครั้งเดียวต่อกลยุทธ์/เหรียญ/timeframe (ครั้งถัดไปต้อง `--force` และถูกบันทึก)
 - **Binance TH adapter** (`bot/th_exchange.py`): signing HMAC + `/api/v1` + order/balance/klines ผ่าน `LiveBroker` ได้เลย; `exchange.name: binanceth` ใช้ได้จริง (**เงินจริงเท่านั้น** ไม่มี testnet, `testnet: true` ถูกปฏิเสธ) พร้อม 8 offline tests + integration test
 - `api_keys()` รองรับ alias ชื่อตัวแปร `BINANCE_TH_*` / `BINANCE_US_*` ที่ใช้ใน `.env` ของคุณ ( venue ยังเลือก host เดิม; ประตูเงินจริงไม่เปลี่ยน ) และ `make doctor` โชว์ชื่อทั้ง 2 แบบ
 - `make public-data`: โหลด klines จาก Binance Data Collection พร้อมตรวจ SHA-256, แปลง µs→ms และเขียน CSV ให้ `make backtest CSV=…` ใช้ได้เลย (ไม่แตะ Engine/backtest)

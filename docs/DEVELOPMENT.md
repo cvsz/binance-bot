@@ -27,7 +27,8 @@ tests/
   test_dashboard.py   summary, HTTP endpoints, token
   test_hardening.py   regression tests ของการแก้ไขจาก audit (order recovery, dust, kill switch, config ฯลฯ)
   test_production.py  regression tests ของ production hardening (fill confirmation, stop reason, reconciliation, config, dashboard, kill switch)
-  test_public_data.py  แปลง klines/µs→ms/CSV/checksum (offline, ไม่ต่อเน็ต)
+  test_public_data.py  แปลง klines/µs→ms/CSV/checksum/ช่วงวันที่ (offline, ไม่ต่อเน็ต)
+  test_research.py     bar permutation, objective, plateau, walk-forward, MCPT (ผลเหมือนกันทุกจำนวน worker), ledger/FDR, คำสั่ง research
 docs/               เอกสาร
 scripts/            check_docs.py, check_secrets.py (make ci), fetch_public_data.py (make public-data)
 run.py              CLI
@@ -99,5 +100,4 @@ git diff constraints.txt               # review
 |---|---|
 | วาง stop/OCO บน Binance | stop ทำงานแม้บอทดับ — ความพยายามแรก (889271e) ถูกถอดออกเพราะไม่เคยวางออเดอร์ได้จริง; แบบที่ถูกต้องต้องยกเลิก/ตรวจ stop ฝั่ง exchange ก่อนบอทขายเอง (เหรียญถูก lock), บันทึก fill เมื่อ stop ฝั่ง exchange ทำงาน, ย้าย stop เมื่อ trailing และทดสอบบน Spot Testnet |
 | Equity เฉพาะส่วนของบอทในโหมด live | ไม่ให้เหรียญเดิมในบัญชีมีผลต่อ sizing/kill switch |
-| Walk-forward / parameter sweep ใน backtest | ลด overfitting |
 | Retry การเข้าไม้ซ้ำในแท่งเดียวกันหลัง ExchangeError | ปัจจุบันจะลองใหม่ทุกรอบ poll จนกว่าจะสำเร็จหรือแท่งใหม่มา |

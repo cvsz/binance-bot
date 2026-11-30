@@ -80,6 +80,7 @@ make resume MODE=live        # หรือ python run.py resume --mode live
 ## Checklist ก่อนใช้เงินจริง
 
 - [ ] Backtest หลายช่วงเวลา (ขาขึ้น/ขาลง/sideways) และหลายเหรียญ — ผลดีกว่า buy & hold แบบปรับความเสี่ยงแล้ว และ profit factor > 1
+- [ ] ผ่าน research gates ทั้ง 4 (`make research`), ยังมีนัยสำคัญหลัง `make research-fdr` และผ่าน holdout ที่ล็อกไว้ครั้งเดียว ([RESEARCH.md](RESEARCH.md))
 - [ ] Paper trading ≥ 1–2 สัปดาห์ ผลใกล้เคียง backtest
 - [ ] Testnet ≥ 1 สัปดาห์ ไม่มี error ใน log
 - [ ] ตั้ง `max_drawdown_halt_pct` และเปิด Telegram

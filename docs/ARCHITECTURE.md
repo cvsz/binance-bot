@@ -6,11 +6,15 @@
 flowchart LR
     subgraph CLI["run.py (CLI)"]
         BT[backtest]
+        RS[research]
         RN[paper / live]
         OPS[status / health / resume / backup]
         DB[dashboard]
     end
     BT --> BACK[bot/backtest.py]
+    RS --> RES[bot/research.py] --> BACK
+    RES --> PERM[bot/permutation.py]
+    RES --> LEDG[(bot/ledger.py\nresearch.db)]
     RN --> RUN[bot/runner.py]
     BACK --> ENG[bot/engine.py]
     RUN --> ENG
@@ -44,6 +48,10 @@ Venue (`bot/venues.py`) จับคู่ `exchange.name` กับ ccxt class 
 | `bot/broker.py` | `PaperBroker` (จำลองค่าธรรมเนียม/slippage) และ `LiveBroker` (market order ผ่าน ccxt + การกู้ออเดอร์) พร้อมลำดับชั้น exception | ccxt |
 | `bot/engine.py` | ตรรกะเข้า/ออก, จัดการ stop/TP/trailing, บันทึกสถานะ, จัดการ error ของ broker, halt/resume | `broker`, `risk`, `store`, `notify` |
 | `bot/backtest.py` | วนทีละแท่งผ่าน `Engine` + `PaperBroker`, คำนวณสถิติ | `engine` |
+| `bot/research.py` | 4 research gates: optimize grid (plateau = maximin), MCPT, walk-forward, walk-forward MCPT, holdout; กระจายงานหลาย process แบบ deterministic | `backtest`, `permutation` |
+| `bot/permutation.py` | bar permutation (log space, สลับ gap และรูปทรงแท่งแยกกัน) | numpy, pandas |
+| `bot/ledger.py` | SQLite ledger ของทุกการทดสอบ + Benjamini–Hochberg | sqlite3 |
+| `bot/research_report.py` | `report.json`, `summary.md`, CSV และแถว ledger จากผลของ gate | `research`, `ledger` |
 | `bot/runner.py` | ลูป paper/live: ดึงแท่งเทียน, ตรวจแท่งใหม่, เรียก engine, heartbeat, จัดการ error/backoff, signal handling | ccxt, `engine`, `data` |
 | `bot/data.py` | ดึง OHLCV แบบแบ่งหน้า, ตัดแท่งที่ยังไม่ปิด, โหลด CSV | pandas |
 | `bot/store.py` | SQLite: ตาราง trades/state/equity, เขียนหลาย key ใน transaction เดียว, โหมด read-only | sqlite3 |
