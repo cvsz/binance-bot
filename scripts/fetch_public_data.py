@@ -74,6 +74,20 @@ def verify_checksum(data: bytes, checksum_text: str) -> None:
         raise ValueError(f"checksum mismatch: expected {expected}, computed {actual}")
 
 
+def _utc_ms(day: date) -> int:
+    return calendar.timegm(day.timetuple()) * 1000
+
+
+def clip_rows(rows: list[list], start: date, end: date) -> list[list]:
+    """Keep candles that open within [start 00:00 UTC, end+1 day 00:00 UTC).
+
+    Monthly archives cover the whole month, so without this the output would include
+    days outside the requested range (and research windows/holdouts would shift).
+    """
+    lo, hi = _utc_ms(start), _utc_ms(end + timedelta(days=1))
+    return [row for row in rows if lo <= row[0] < hi]
+
+
 def write_csv(rows: list[list], path: Path) -> int:
     """Dedupe by timestamp (keep last), sort, and write a load_csv-compatible CSV."""
     by_timestamp = {row[0]: row for row in rows}
@@ -151,6 +165,7 @@ def main(argv: list[str] | None = None) -> int:
             url = build_url("daily", day.isoformat(), args.symbol, args.interval, args.base_url)
             rows.extend(rows_from_zip(download_verified(url, Path(args.cache))))
 
+    rows = clip_rows(rows, start, end)
     count = write_csv(rows, Path(args.out))
     if not count:
         print("no klines found for the requested range", file=sys.stderr)
