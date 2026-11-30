@@ -103,6 +103,9 @@ class Engine:
             f"[{self.mode}] ⛔ HALTED {self.symbol}: {reason}\n"
             f"Fix the account, then run: python run.py resume --mode <mode>"
         )
+        # A halt can be raised outside on_signal (e.g. during restore), when nothing
+        # else has marked the state dirty: persist it now, not at the next new bar.
+        self._mark_dirty()
         self.save()
 
     def _enter(self, ts: str, price: float) -> None:

@@ -482,3 +482,16 @@ def test_should_retry_transient_max_attempts():
     assert should_retry(ccxt.NetworkError("timeout"), 1)[0] is True
     assert should_retry(ccxt.NetworkError("timeout"), 2)[0] is True
     assert should_retry(ccxt.NetworkError("timeout"), 3)[0] is False
+
+
+def test_restore_time_halt_is_persisted_immediately():
+    # Regression: Engine._halt() saved without marking state dirty, so a halt raised
+    # outside on_signal (e.g. during restore) was only written at the next new bar and
+    # was lost if the process died before that.
+    ex = FakeExchange(synthetic(600))
+    ex.base = 0.5  # coins in the wallet with no tracked position
+    store = Store()
+    r = Runner(AppConfig(), "live", exchange=ex, broker=fast_broker(ex), store=store, notifier=RecordingNotifier())
+    r.restore()
+    assert "untracked" in (r.engine.risk.state.halted_reason or "")
+    assert "untracked" in (store.get("risk") or {}).get("halted_reason", "")
