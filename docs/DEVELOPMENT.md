@@ -97,7 +97,7 @@ git diff constraints.txt               # review
 
 | หัวข้อ | เหตุผล |
 |---|---|
-| วาง stop/OCO บน Binance | stop ทำงานแม้บอทดับ |
+| วาง stop/OCO บน Binance | stop ทำงานแม้บอทดับ — ความพยายามแรก (889271e) ถูกถอดออกเพราะไม่เคยวางออเดอร์ได้จริง; แบบที่ถูกต้องต้องยกเลิก/ตรวจ stop ฝั่ง exchange ก่อนบอทขายเอง (เหรียญถูก lock), บันทึก fill เมื่อ stop ฝั่ง exchange ทำงาน, ย้าย stop เมื่อ trailing และทดสอบบน Spot Testnet |
 | Equity เฉพาะส่วนของบอทในโหมด live | ไม่ให้เหรียญเดิมในบัญชีมีผลต่อ sizing/kill switch |
 | Walk-forward / parameter sweep ใน backtest | ลด overfitting |
 | Retry การเข้าไม้ซ้ำในแท่งเดียวกันหลัง ExchangeError | ปัจจุบันจะลองใหม่ทุกรอบ poll จนกว่าจะสำเร็จหรือแท่งใหม่มา |

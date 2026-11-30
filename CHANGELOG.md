@@ -17,9 +17,13 @@
 - Docker healthcheck, log rotation, `.dockerignore`, `constraints.txt` (เวอร์ชันที่ผ่านเทส), `pyproject.toml` (pytest + ruff)
 - Regression tests 68 รายการ (รวม 94) — ครอบ fill reconciliation, stop reason, trailing, resume, config, dashboard, kill switch, atomic save
 
+### Removed
+- **โค้ด server-side stop-loss/take-profit (OCO) จาก 889271e (PR #6)** — ไม่เคยวางออเดอร์ได้จริง: `LiveBroker.create_stop_loss_order()` เรียก `ccxt.create_order(**{"quantity": …, "stopPrice": …})` ซึ่ง ccxt ไม่รับ → `TypeError` หลัง market buy ทุกครั้ง ทำให้แถว `buy` ไม่ถูกบันทึกและได้ alert "unexpected error" ทุกครั้งที่เข้าไม้ และมีบั๊กแฝง (`cancel_order(symbol, id)` สลับ argument → `BadSymbol` ทำให้บอทหยุด, `fetch_order("", …, {"id": …})` ผิด API, ไม่จัดการเหรียญที่ stop ฝั่ง exchange lock ไว้ ซึ่งจะทำให้การขายของบอทกลายเป็น `missing`) — position ยังได้รับการป้องกันด้วย stop ฝั่งบอทเหมือนเดิม ([RISK.md](docs/RISK.md#bot-side-stops)); แนวทางที่ถูกต้องอยู่ใน [DEVELOPMENT.md](docs/DEVELOPMENT.md) หัวข้อจุดที่ควรพัฒนาต่อ
+
 ### Fixed
 - **CI บน `main` ไม่เคยผ่าน** (run 45842563186 ล้มที่ mypy: `No module named mypy` และ docs/secrets/pytest ถูกข้าม) → เพิ่ม mypy ใน `requirements-dev.txt`, ล็อก mypy/ruff ใน `constraints.txt`, แก้ type error ใน `bot/backtest.py`, `make ci` รัน `format-check` + `typecheck` ชุดเดียวกับ GitHub Actions และ workflow ใช้ `permissions: contents: read`
 - **halt ที่เกิดนอก `on_signal` (เช่นตอน restore) ไม่ถูกบันทึกทันที** — `Engine._halt()` เซฟโดยไม่ mark dirty จึงรอถึงแท่งใหม่ และหายถ้าโปรเซสตายก่อน → mark dirty ก่อนเซฟ (regression test)
+- **ความเข้ากันได้ของสถานะหลังถอด OCO**: position ที่บันทึกโดย 889271e มี field `stop_order_id`/`take_order_id` → `Position.from_state()` ข้าม field ที่ไม่รู้จักซึ่งเป็น `null` (โหลดได้ตามปกติ); ถ้ามีค่า (order ฝั่ง exchange ที่เวอร์ชันนี้ไม่ได้จัดการ และอาจ lock เหรียญไว้) จะ halt การเปิดไม้ใหม่ให้คนตรวจ open orders ก่อน `resume`
 - **ออเดอร์ที่ fill แล้วหายเมื่อเน็ตหลุดหลังส่งคำสั่ง** → ค้นหาด้วย client order id; ถ้ายืนยันไม่ได้ halt + แจ้งเตือน
 - **ยืนยัน fill เร็วเกินไปจาก partial fill** → `_settle` รอจนส่วนต่าง balance ตรงกับจำนวนที่ออเดอร์รายงาน
 - **live stop ถูกบันทึกเป็น `stop_gap` ทุกครั้ง** → ส่ง `open_=None` จาก runner ให้เหตุผลเป็น `stop_loss`/`trailing_stop` ตามความจริง

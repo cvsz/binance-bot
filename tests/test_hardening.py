@@ -484,6 +484,76 @@ def test_should_retry_transient_max_attempts():
     assert should_retry(ccxt.NetworkError("timeout"), 3)[0] is False
 
 
+# ---- live entries must not depend on exchange-side orders the engine cannot manage ----
+
+
+class CcxtSignatureExchange(FakeExchange):
+    """FakeExchange plus ccxt's generic order entry points, with ccxt's real signatures.
+
+    Records every generic call so a test can assert that the engine never leaves
+    exchange-side orders behind that it does not track.
+    """
+
+    def __init__(self, df):
+        super().__init__(df)
+        self.generic_calls: list[tuple] = []
+
+    def create_order(self, symbol, type, side, amount, price=None, params=None):
+        self.generic_calls.append(("create_order", symbol, type, side, amount, price, dict(params or {})))
+        return {"id": f"g{len(self.generic_calls)}", "status": "open", "clientOrderId": (params or {}).get("x")}
+
+    def cancel_order(self, id, symbol=None, params=None):
+        self.generic_calls.append(("cancel_order", id, symbol, dict(params or {})))
+        return {"id": id, "status": "canceled"}
+
+
+def test_live_entry_books_the_buy_and_leaves_no_unmanaged_orders():
+    # Regression: 889271e called ex.create_order(**{"quantity": ...}) after every market
+    # buy, which ccxt rejects with TypeError -> the buy was never logged and the loop
+    # reported an "unexpected error" on every entry.
+    ex = CcxtSignatureExchange(synthetic(600))
+    e = live_engine(ex)
+    e.on_signal("2025-01-01 00:00", BUY, ex.fetch_ticker("BTC/USDT")["last"])
+    assert e.position is not None
+    assert [t["side"] for t in e.store.trades()] == ["buy"]
+    assert any(m.startswith("[live-test] BUY") for m in e.notifier.msgs)
+    assert ex.generic_calls == [], "no exchange-side orders that would lock the position's coins"
+
+
+POSITION_STATE = {
+    "qty": 0.01,
+    "entry_price": 100.0,
+    "cost_quote": 1.0,
+    "stop": 98.0,
+    "take": None,
+    "peak": 100.0,
+    "opened_at": "2025-01-01 00:00",
+    "pending_order_id": None,
+}
+
+
+def test_position_state_written_by_889271e_still_loads():
+    store = Store()
+    store.put("position", {**POSITION_STATE, "stop_order_id": None, "take_order_id": None})
+    e = Engine("BTC/USDT", PaperBroker(), RiskManager(RiskConfig()), store, RecordingNotifier(), mode="t")
+    e.load()
+    assert e.position is not None and e.position.stop == pytest.approx(98.0)
+    assert e.risk.state.halted_reason is None
+
+
+def test_position_state_with_unmanaged_order_reference_halts_entries():
+    # A stored reference to an exchange-side order this version does not manage means
+    # coins may be locked by that order: fail closed and ask a human to reconcile.
+    store = Store()
+    store.put("position", {**POSITION_STATE, "stop_order_id": "123456"})
+    e = Engine("BTC/USDT", PaperBroker(), RiskManager(RiskConfig()), store, RecordingNotifier(), mode="t")
+    e.load()
+    assert e.position is not None, "the position (and its bot-side stop) must stay managed"
+    assert "stop_order_id" in (e.risk.state.halted_reason or "")
+    assert any("HALTED" in m for m in e.notifier.msgs)
+    assert store.get("risk")["halted_reason"], "the halt must be persisted"
+
+
 def test_restore_time_halt_is_persisted_immediately():
     # Regression: Engine._halt() saved without marking state dirty, so a halt raised
     # outside on_signal (e.g. during restore) was only written at the next new bar and
