@@ -36,7 +36,7 @@
 ```bash
 make setup        # venv + deps + config.yaml/.env + permissions
 make doctor       # ตรวจสภาพแวดล้อม
-make ci           # lint + docs + secrets + tests
+make ci           # lint + format + types + docs + secrets + tests
 make backtest     # แล้ว make start / make dashboard
 ```
 

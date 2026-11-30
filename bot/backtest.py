@@ -28,7 +28,7 @@ class BacktestResult:
 
 
 def _ts(idx) -> str:
-    return pd.Timestamp(idx).strftime("%Y-%m-%d %H:%M")
+    return str(pd.Timestamp(idx).strftime("%Y-%m-%d %H:%M"))
 
 
 def run_backtest(

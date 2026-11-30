@@ -6,12 +6,13 @@
 |---|---|---|
 | Python | 3.12+ (dev ใช้ 3.14, Docker ใช้ 3.12) | โค้ดใช้ `X \| None`, `datetime.UTC`, `zip(strict=)` |
 | GNU Make | 4.x | |
-| ruff | ≥ 0.6 | ติดตั้งผ่าน `requirements-dev.txt` |
+| ruff | ≥ 0.6 (ล็อกใน `constraints.txt`) | ติดตั้งผ่าน `requirements-dev.txt` |
+| mypy | ≥ 1.13 (ล็อกใน `constraints.txt`) | ติดตั้งผ่าน `requirements-dev.txt` — `make typecheck` |
 | tmux / Docker | ไม่บังคับ | สำหรับรันเบื้องหลัง |
 
 ```bash
 make install        # .venv + requirements-dev.txt ตาม constraints.txt
-make ci             # gate เต็ม (lint, docs, secrets, tests) ต้องผ่านก่อน commit ทุกครั้ง
+make ci             # gate เต็ม (lint, format, types, docs, secrets, tests) ต้องผ่านก่อน commit ทุกครั้ง
 ```
 
 โปรเจกต์อยู่ใน WSL (`~/binance-bot`) — เข้าทาง SSH ได้ที่ `ssh -p 2223 cvsz@192.168.1.85` ควรเก็บไฟล์บน filesystem ของ Linux ไม่ใช่ `/mnt/c` (เร็วกว่ามาก)
@@ -63,6 +64,8 @@ make test ARGS="-k dust -v" # เลือกเฉพาะบาง test
 ```bash
 make lint          # ruff: E, F, W, B, UP, SIM, S (security)
 make fix           # แก้อัตโนมัติที่ปลอดภัย
+make format-check  # ruff format --check (fail ถ้ายังไม่ได้จัดรูปแบบ)
+make typecheck     # mypy
 ```
 
 - บรรทัดยาวสูงสุด 120, type hints ทุก public function, docstring อธิบาย "ทำไม" ไม่ใช่ "ทำอะไร"
@@ -97,5 +100,4 @@ git diff constraints.txt               # review
 | วาง stop/OCO บน Binance | stop ทำงานแม้บอทดับ |
 | Equity เฉพาะส่วนของบอทในโหมด live | ไม่ให้เหรียญเดิมในบัญชีมีผลต่อ sizing/kill switch |
 | Walk-forward / parameter sweep ใน backtest | ลด overfitting |
-| CI (GitHub Actions) | รัน `make check` อัตโนมัติเมื่อมี remote |
 | Retry การเข้าไม้ซ้ำในแท่งเดียวกันหลัง ExchangeError | ปัจจุบันจะลองใหม่ทุกรอบ poll จนกว่าจะสำเร็จหรือแท่งใหม่มา |

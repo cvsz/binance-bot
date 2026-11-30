@@ -71,12 +71,14 @@ python run.py [-c CONFIG] [-v] <command> [options]
 | | `perms` | `.env` 600, โฟลเดอร์ 755, config 644 |
 | | `lock` | รัน `check` แล้วเขียน `constraints.txt` ใหม่จาก venv |
 | | `doctor` | ตรวจ Python, venv, config, `.env` (บอกแค่ชื่อ key/secret ว่าตั้งแล้ว/ว่าง **ไม่โชว์ค่า**), Docker, tmux |
-| Quality | `ci` | gate เต็ม: `lint` + `docs-check` + `secrets-check` + `test` + ตรวจ compose (ถ้ามี Docker) |
+| Quality | `ci` | gate เต็ม (ชุดเดียวกับ GitHub Actions): `lint` + `format-check` + `typecheck` + `docs-check` + `secrets-check` + `test` + ตรวจ compose (ถ้ามี Docker) |
 | | `check` | `lint` + `test` |
 | | `docs-check` | ตรวจลิงก์/anchor ใน Markdown ทุกไฟล์ (`scripts/check_docs.py`) |
 | | `secrets-check` | fail ถ้า `.env`/`config.yaml`/DB ถูก track, มีค่าคล้าย credential ในไฟล์, หรือ `.env` ไม่ใช่ 600 (`scripts/check_secrets.py`) |
 | | `test` / `test-fast` | ทั้งหมด / ข้าม test ที่ mark `slow` และหยุดที่ fail แรก |
-| | `lint` / `fix` / `fmt-check` | ruff check / auto-fix / แสดง diff การจัดรูปแบบ |
+| | `lint` / `fix` / `fmt-check` | ruff check / auto-fix / แสดง diff การจัดรูปแบบ (ไม่ fail) |
+| | `format-check` | fail ถ้ามีไฟล์ที่ต้อง `ruff format` |
+| | `typecheck` | mypy ตรวจ `bot/`, `run.py`, `scripts/`, `tests/` |
 | Trading | `backtest`, `paper`, `live` | ตาม `run.py` |
 | | `live-real` | เงินจริง ต้องมี `CONFIRM=YES_I_ACCEPT_THE_RISK` + ประตูใน `.env` |
 | | `status`, `health`, `resume`, `dashboard` | ตาม `run.py` |

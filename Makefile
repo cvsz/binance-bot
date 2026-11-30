@@ -157,6 +157,14 @@ fix: $(STAMP) ## Ruff auto-fix safe lint issues
 fmt-check: $(STAMP) ## Show formatting differences (informational, does not modify files)
 	$(PY) -m ruff format --check --diff . || true
 
+.PHONY: format-check
+format-check: $(STAMP) ## Fail if any file needs ruff formatting (same check as GitHub CI)
+	$(PY) -m ruff format --check .
+
+.PHONY: typecheck
+typecheck: $(STAMP) ## mypy over bot/, run.py, scripts/, tests/ (same check as GitHub CI)
+	$(PY) -m mypy bot/ run.py scripts/ tests/
+
 .PHONY: docs-check
 docs-check: $(STAMP) ## Verify every relative link/anchor in the Markdown docs
 	$(PY) scripts/check_docs.py .
@@ -170,8 +178,10 @@ check: lint test ## Lint + tests
 	@echo "check: PASS"
 
 .PHONY: ci
-ci: lint docs-check secrets-check test ## Full gate: lint, docs, secrets, tests (+ compose config if docker)
-	@if [ -n "$(HAVE_DOCKER)" ]; then $(COMPOSE) config -q && echo "compose: valid"; else echo "compose: skipped (no docker)"; fi
+ci: lint format-check typecheck docs-check secrets-check test ## Full gate: lint, format, types, docs, secrets, tests (+ compose)
+	@if [ -z "$(HAVE_DOCKER)" ]; then echo "compose: skipped (no docker)"; \
+	 elif [ ! -f .env ]; then echo "compose: skipped (no .env - compose needs it: make config)"; \
+	 else $(COMPOSE) config -q && echo "compose: valid"; fi
 	@echo "ci: PASS"
 
 ##@ Trading

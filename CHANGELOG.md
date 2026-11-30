@@ -18,6 +18,7 @@
 - Regression tests 68 รายการ (รวม 94) — ครอบ fill reconciliation, stop reason, trailing, resume, config, dashboard, kill switch, atomic save
 
 ### Fixed
+- **CI บน `main` ไม่เคยผ่าน** (run 45842563186 ล้มที่ mypy: `No module named mypy` และ docs/secrets/pytest ถูกข้าม) → เพิ่ม mypy ใน `requirements-dev.txt`, ล็อก mypy/ruff ใน `constraints.txt`, แก้ type error ใน `bot/backtest.py`, `make ci` รัน `format-check` + `typecheck` ชุดเดียวกับ GitHub Actions และ workflow ใช้ `permissions: contents: read`
 - **ออเดอร์ที่ fill แล้วหายเมื่อเน็ตหลุดหลังส่งคำสั่ง** → ค้นหาด้วย client order id; ถ้ายืนยันไม่ได้ halt + แจ้งเตือน
 - **ยืนยัน fill เร็วเกินไปจาก partial fill** → `_settle` รอจนส่วนต่าง balance ตรงกับจำนวนที่ออเดอร์รายงาน
 - **live stop ถูกบันทึกเป็น `stop_gap` ทุกครั้ง** → ส่ง `open_=None` จาก runner ให้เหตุผลเป็น `stop_loss`/`trailing_stop` ตามความจริง
