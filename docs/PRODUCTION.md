@@ -57,7 +57,7 @@
 
 Dashboard ตัดสินสถานะจาก heartbeat: `online` ถ้าอายุ < `max(3 × poll_seconds, 90)` วินาที มิฉะนั้น `stale`
 
-ข้อจำกัดที่ต้องยอมรับ: **stop ทำงานฝั่งบอท** ถ้าโปรเซส/เครื่อง/เน็ตดับ stop ไม่ทำงาน — Docker `restart: unless-stopped` + Telegram คือแนวป้องกันหลัก อย่าถือว่ามี stop บน Binance
+ข้อจำกัดที่ต้องยอมรับ: **stop ทำงานฝั่งบอท** ถ้าโปรเซส/เครื่อง/เน็ตดับ stop ไม่ทำงาน — Docker `restart: unless-stopped` + Telegram คือแนวป้องกันหลัก อย่าถือว่ามี stop บน Binance เว้นแต่เปิด `exchange.protective_stop` และผ่าน checklist บน Spot Testnet แล้ว ([OPERATIONS.md](OPERATIONS.md#protective-stop))
 
 ## 5. Backup / Restore
 

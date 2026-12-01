@@ -334,10 +334,15 @@ class Runner:
             return self.cfg.poll_seconds
         except FATAL_ERRORS as exc:
             log.critical("fatal exchange error, stopping: %s", exc)
-            self.engine.notifier.send(
-                f"[{self.engine.mode}] ⛔ STOPPED - fatal error: {exc}"
-                + (" (open position is NOT protected!)" if self.engine.position else "")
-            )
+            pos = self.engine.position
+            note = ""
+            if pos is not None:
+                note = (
+                    " (open position: only the stop resting on the exchange protects it)"
+                    if pos.protective_order_id
+                    else " (open position is NOT protected!)"
+                )
+            self.engine.notifier.send(f"[{self.engine.mode}] ⛔ STOPPED - fatal error: {exc}{note}")
             self.exit_code = 3
             self._stop = True
         except ccxt.NetworkError as exc:

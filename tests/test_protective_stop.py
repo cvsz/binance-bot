@@ -634,3 +634,21 @@ def test_crash_right_after_submitting_finds_the_stop_on_restart():
     r.restore()
     assert r.engine.position is not None and r.engine.risk.state.halted_reason is None
     assert r.engine.position.protective_order_id == stop["clientOrderId"]
+
+
+def test_fatal_stop_alert_says_what_still_protects_the_position(monkeypatch):
+    ex, store = StopExchange(), Store()
+    enter(protected_engine(ex, store), ex)
+    r = live_runner(ex, store, protective_stop=True)
+    r.restore()
+
+    def fatal():
+        raise ccxt.AuthenticationError("Invalid API-key, IP, or permissions for action.")
+
+    monkeypatch.setattr(r, "step", fatal)
+    r.tick(30)
+    assert r.exit_code == 3
+    assert "only the stop resting on the exchange protects it" in r.engine.notifier.msgs[-1]
+    r.engine.position.protective_order_id = None
+    r.tick(30)
+    assert "NOT protected" in r.engine.notifier.msgs[-1]

@@ -89,7 +89,7 @@ Unit ([`deploy/systemd/binance-bot@.service`](../deploy/systemd/binance-bot@.ser
 4. ปิด sleep/hibernate ของ Windows ตอนเสียบไฟ และตั้ง Active hours ของ Windows Update — หลัง Windows รีบูต งานในข้อ 3 จะพาบอทกลับมา
 5. ตรวจ: ปิดทุก terminal รอ 1–2 นาที แล้ว `make service-status` จากอีก session ต้องยัง `active (running)`
 
-> เครื่องที่บ้านยังมีความเสี่ยงไฟดับ/เน็ตหลุด และ IP บ้านอาจเปลี่ยนจน IP whitelist ของ API key ใช้ไม่ได้ (exit 3) — สำหรับเงินจริงพิจารณา VPS ที่มี IP คงที่ และ **stop ทำงานเฉพาะตอนบอทรันอยู่** เสมอ ([RISK.md](RISK.md#bot-side-stops))
+> เครื่องที่บ้านยังมีความเสี่ยงไฟดับ/เน็ตหลุด และ IP บ้านอาจเปลี่ยนจน IP whitelist ของ API key ใช้ไม่ได้ (exit 3) — สำหรับเงินจริงพิจารณา VPS ที่มี IP คงที่ และ **stop ฝั่งบอททำงานเฉพาะตอนบอทรันอยู่** เสมอ ([RISK.md](RISK.md#bot-side-stops)) — stop บน Binance ต้องเปิด [`exchange.protective_stop`](#protective-stop)
 
 ### Docker Compose (`make up`)
 

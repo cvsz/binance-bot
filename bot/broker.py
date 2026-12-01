@@ -100,7 +100,8 @@ class PaperBroker:
 
 
 class LiveBroker:
-    """Binance spot through ccxt. Only market orders; respects exchange limits/precision.
+    """Binance spot through ccxt. Market orders to enter and exit, plus the optional protective
+    stop resting on the exchange; respects exchange limits/precision.
 
     Quantities are measured from balance deltas, so fees charged in the base asset
     (or in BNB) are handled correctly. Every order carries a client order id so that
