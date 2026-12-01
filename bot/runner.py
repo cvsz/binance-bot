@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import signal
 import time
 from datetime import UTC, datetime
@@ -14,6 +15,7 @@ from .broker import LiveBroker, PaperBroker
 from .config import AppConfig, api_keys, check_live_allowed, db_path_for
 from .data import drop_open_candle, fetch_recent, to_frame
 from .engine import Engine
+from .indicators import atr as atr_indicator
 from .errors import FATAL_ERRORS, ErrorCategory, classify_error, retry_after
 from .limits import MAX_BACKOFF_SECONDS
 from .notify import Notifier
@@ -92,6 +94,9 @@ class Runner:
         # warmup+100 candles every poll; only new closed candles are fetched incrementally.
         self._candle_df: pd.DataFrame | None = None
         self._candle_buffer = 10  # extra closed candles beyond warmup for indicator headroom
+        # an ATR trailing stop needs ~3 periods of history for Wilder's smoothing to settle
+        self._atr_period = int(cfg.risk.trailing_stop_atr_period) if cfg.risk.trailing_stop_type == "atr" else 0
+        self._history = max(self.strategy.warmup, 3 * self._atr_period)
 
     # ---- startup ---------------------------------------------------------
     def restore(self) -> None:
@@ -155,7 +160,7 @@ class Runner:
         computation. Indicators are causal so the last-bar signal is identical
         whether computed from the full history or this rolling window.
         """
-        warmup = self.strategy.warmup
+        warmup = self._history
         keep = warmup + self._candle_buffer
         tf_ms = self.ex.parse_timeframe(self.cfg.timeframe) * 1000
         now_ms = self.ex.milliseconds()
@@ -241,7 +246,7 @@ class Runner:
             self.store.put("last_bar", bar_key)
             new_bar = True
         # live has a single last price: no bar open, so stops keep their real reason
-        self.engine.on_price(now, price, price, open_=None)
+        self.engine.on_price(now, price, price, open_=None, atr=self._closed_bar_atr(df))
         self.engine.save(force=new_bar)
         base, quote = self.broker.balances()
         equity = base * price + quote
@@ -270,6 +275,13 @@ class Runner:
                 "price_stale": stale,
             },
         )
+
+    def _closed_bar_atr(self, df: pd.DataFrame) -> float | None:
+        """ATR of the last closed candle for an ATR trailing stop (None when not used/ready)."""
+        if not self._atr_period or len(df) < self._atr_period:
+            return None
+        value = float(atr_indicator(df["high"], df["low"], df["close"], self._atr_period).iloc[-1])
+        return value if math.isfinite(value) else None
 
     def run(self) -> int:
         try:

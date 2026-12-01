@@ -31,9 +31,9 @@ def test_runner_price_check_has_no_gap_open(tmp_path):
     seen = {}
     original = r.engine.on_price
 
-    def spy(ts, low, high, open_=None):
+    def spy(ts, low, high, open_=None, **kwargs):  # kwargs: e.g. the ATR for an ATR trailing stop
         seen["open_"] = open_
-        return original(ts, low, high, open_)
+        return original(ts, low, high, open_, **kwargs)
 
     r.engine.on_price = spy
     r.restore()

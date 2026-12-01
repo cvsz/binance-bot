@@ -44,7 +44,12 @@
 | `risk_per_trade_pct` | `1.0` | (0, 5] | % ของพอร์ตที่ยอมเสียถ้าโดน stop |
 | `stop_loss_pct` | `2.0` | (0, 100) | ระยะ stop จากราคาเข้า (บังคับมีเสมอ) |
 | `take_profit_pct` | `4.0` | > 0 หรือ `null` | ระยะ TP (`null` = ไม่ใช้) |
-| `trailing_stop_pct` | `null` | (0, 100) หรือ `null` | ระยะ trailing จากราคาสูงสุดหลังเข้า |
+| `trailing_stop_pct` | `null` | (0, 100) หรือ `null` | ระยะ trailing จากราคาสูงสุดหลังเข้า (ใช้กับ `trailing_stop_type: percentage`) |
+| `trailing_stop_type` | `percentage` | `percentage` \| `atr` \| `fixed` | วิธีคำนวณ trailing: % จากจุดสูงสุด / จุดสูงสุด − ATR × ตัวคูณ / จุดสูงสุด − จำนวนคงที่ |
+| `trailing_stop_atr_multiplier` | `2.0` | (0, 10] | ตัวคูณ ATR (`atr`) |
+| `trailing_stop_atr_period` | `14` | ≥ 1 | คาบของ ATR แบบ Wilder (`atr`) — ใช้ ATR ของ **แท่งที่ปิดแล้วล่าสุด** ทั้งใน backtest และ live; live ดึงแท่งย้อนหลังอย่างน้อย 3 × คาบ |
+| `trailing_stop_fixed_amount` | `null` | > 0 หรือ `null` | ระยะคงที่เป็นหน่วยราคา quote (`fixed`) |
+| `trailing_stop_activation_price` | `null` | > 0 หรือ `null` | trailing เริ่มทำงานเมื่อ high ถึงราคานี้ |
 | `max_position_pct` | `25` | (0, 100] | เพดานเงินต่อไม้ (% ของพอร์ต) |
 | `max_daily_loss_pct` | `3.0` | (0, 100] | ขาดทุนรายวัน (UTC) เกินนี้ → หยุดเปิดไม้ถึงวันถัดไป |
 | `max_trades_per_day` | `10` | ≥ 1 | จำนวนไม้ใหม่สูงสุดต่อวัน (UTC) |

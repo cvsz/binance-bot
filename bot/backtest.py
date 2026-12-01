@@ -10,10 +10,12 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 
 from .broker import PaperBroker
 from .engine import Engine
+from .indicators import atr as atr_indicator
 from .risk import RiskConfig, RiskManager
 from .store import Store
 from .strategies import HOLD, Strategy
@@ -59,12 +61,14 @@ def run_backtest(
     # strftime calls dominated the loop. The Engine sees exactly the same values.
     opens, highs, lows, closes = (df[c].to_numpy(dtype=float) for c in ("open", "high", "low", "close"))
     stamps = _stamps(df.index)
+    atrs = trailing_atr(df, risk_cfg)
     equity = []
     pending = HOLD
     for i, ts in enumerate(stamps):
         open_price, close_price = float(opens[i]), float(closes[i])
+        bar_atr = None if atrs is None or not math.isfinite(atrs[i]) else float(atrs[i])
         engine.on_signal(ts, pending, open_price, mark_price=close_price)
-        engine.on_price(ts, float(lows[i]), float(highs[i]), open_=open_price)
+        engine.on_price(ts, float(lows[i]), float(highs[i]), open_=open_price, atr=bar_atr)
         pending = int(signals[i])
         equity.append(engine.equity(close_price))
     engine.save(force=True)  # persist final state once, not every bar
@@ -72,6 +76,20 @@ def run_backtest(
     eq = pd.Series(equity, index=df.index, name="equity")
     trades = engine.store.trades()
     return BacktestResult(eq, trades, compute_stats(eq, trades, df, starting_quote))
+
+
+def trailing_atr(df: pd.DataFrame, risk_cfg: RiskConfig) -> np.ndarray | None:
+    """ATR of the previous closed bar, per bar; None unless the trailing stop is ATR-based.
+
+    The trailing update at bar i already sees bar i's high. Bar i's own ATR would also
+    use its low and close, which may come after that high: look-ahead. Live trading
+    likewise only has the ATR of the last closed candle.
+    """
+    if risk_cfg.trailing_stop_type != "atr":
+        return None
+    period = int(risk_cfg.trailing_stop_atr_period)
+    values: np.ndarray = atr_indicator(df["high"], df["low"], df["close"], period).shift(1).to_numpy(dtype=float)
+    return values
 
 
 def compute_stats(eq: pd.Series, trades: list[dict], df: pd.DataFrame, start: float) -> dict:

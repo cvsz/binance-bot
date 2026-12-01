@@ -247,7 +247,7 @@ class Engine:
         self._record_exit(ts, fill, pos, reason)
 
     # ---- event handlers --------------------------------------------------
-    def on_price(self, ts: str, low: float, high: float, open_: float | None = None) -> None:
+    def on_price(self, ts: str, low: float, high: float, open_: float | None = None, atr: float | None = None) -> None:
         """Manage stop / take-profit / trailing for an open position.
 
         Backtest passes bar open/low/high; live passes the last price for low/high
@@ -267,7 +267,7 @@ class Engine:
             if high >= pos.take:
                 return self._exit(ts, pos.take, "take_profit")
         old_stop = pos.stop
-        self.risk.update_trailing(pos, high)
+        self.risk.update_trailing(pos, high, atr_value=atr)
         if pos.stop != old_stop:
             self._mark_dirty()
             self.save()  # a raised trailing stop must survive a restart

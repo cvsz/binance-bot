@@ -4,6 +4,7 @@ import sqlite3
 import textwrap
 
 import ccxt
+import numpy as np
 import pytest
 
 import run
@@ -565,3 +566,63 @@ def test_restore_time_halt_is_persisted_immediately():
     r.restore()
     assert "untracked" in (r.engine.risk.state.halted_reason or "")
     assert "untracked" in (store.get("risk") or {}).get("halted_reason", "")
+
+
+# ---- ATR trailing stop -------------------------------------------------------------------
+
+
+def atr_risk(**overrides):
+    params = {
+        "take_profit_pct": None,
+        "trailing_stop_type": "atr",
+        "trailing_stop_atr_multiplier": 1.5,
+        "trailing_stop_atr_period": 14,
+        "cooldown_bars": 0,
+    }
+    params.update(overrides)
+    return RiskConfig(**params)
+
+
+def test_atr_trailing_stop_trails_in_backtest():
+    # Regression: Engine.on_price never passed an ATR value to update_trailing, so
+    # trailing_stop_type: atr was accepted by the config but the stop never moved.
+    from bot.backtest import run_backtest
+    from bot.strategies import EmaCross
+
+    res = run_backtest(synthetic(3000), EmaCross(), atr_risk())
+    assert res.stats["exit_reasons"].get("trailing_stop", 0) > 0
+
+
+def test_atr_for_bar_i_uses_only_earlier_bars():
+    from bot.backtest import trailing_atr
+    from bot.indicators import atr
+
+    df = synthetic(400)
+    values = trailing_atr(df, atr_risk())
+    assert values is not None and np.isnan(values[0])
+    for i in (30, 150, 399):
+        prefix = df.iloc[:i]  # bars strictly before bar i
+        assert values[i] == pytest.approx(atr(prefix["high"], prefix["low"], prefix["close"], 14).iloc[-1])
+    assert trailing_atr(df, RiskConfig()) is None, "no ATR work unless the trailing stop needs it"
+
+
+def test_runner_feeds_the_last_closed_bar_atr_to_the_engine():
+    from bot.indicators import atr
+
+    ex = FakeExchange(synthetic(600))
+    cfg = AppConfig(risk=atr_risk())
+    r = Runner(cfg, "paper", exchange=ex, store=Store(), notifier=NullNotifier())
+    seen: list = []
+    original = r.engine.on_price
+
+    def spy(ts, low, high, open_=None, atr=None):
+        seen.append(atr)
+        return original(ts, low, high, open_=open_, atr=atr)
+
+    r.engine.on_price = spy
+    r.restore()
+    r.step()
+    closed = r._candle_df
+    assert closed is not None and len(closed) >= 3 * 14
+    expected = atr(closed["high"], closed["low"], closed["close"], 14).iloc[-1]
+    assert seen and seen[-1] == pytest.approx(expected)

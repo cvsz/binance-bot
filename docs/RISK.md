@@ -23,7 +23,7 @@
 |---|---|---|
 | Stop | `entry × (1 − stop_loss_pct%)` | บังคับมีเสมอ |
 | Take profit | `entry × (1 + take_profit_pct%)` | `null` = ไม่ใช้ |
-| Trailing | `peak × (1 − trailing_stop_pct%)` | stop เลื่อนขึ้นอย่างเดียว ไม่เลื่อนลง; บันทึกลง DB ทันทีที่เลื่อน; ถ้า stop ใหม่ถูก low ของแท่งเดียวกันทะลุจะออกที่ stop ใหม่ในแท่งนั้นเลย |
+| Trailing | `peak × (1 − trailing_stop_pct%)` หรือ `peak − ATR × ตัวคูณ` (`trailing_stop_type: atr`, ATR ของแท่งที่ปิดแล้วล่าสุด) หรือ `peak − trailing_stop_fixed_amount` | stop เลื่อนขึ้นอย่างเดียว ไม่เลื่อนลง; บันทึกลง DB ทันทีที่เลื่อน; ถ้า stop ใหม่ถูก low ของแท่งเดียวกันทะลุจะออกที่ stop ใหม่ในแท่งนั้นเลย |
 
 เหตุผลการออก (`reason` ในตาราง trades): `signal`, `stop_loss`, `trailing_stop` (stop อยู่เหนือราคาเข้า), `stop_gap` (ราคาเปิด gap ต่ำกว่า stop — backtest เท่านั้น), `take_profit`
 
