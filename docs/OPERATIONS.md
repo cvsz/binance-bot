@@ -149,6 +149,23 @@ make health MODE=live
 
 สถานะ (ไม้ที่เปิด, risk state) อยู่ใน DB และถูกโหลดกลับเมื่อเริ่มใหม่ — ไม้ที่เปิดอยู่จะถูกดูแลต่อทันที
 
+<a id="protective-stop"></a>
+## Stop สำรองบน exchange (`exchange.protective_stop`)
+
+ปิดไว้เป็นค่าเริ่มต้น หลักการและข้อจำกัดอยู่ใน [RISK.md](RISK.md#protective-stop) — **ต้องผ่าน checklist นี้บน Spot Testnet ก่อนเปิดกับเงินจริง** (จดผล PASS/FAIL ทีละข้อ):
+
+1. **เปิดใช้**: `config.yaml` → `exchange.testnet: true`, `exchange.protective_stop: true` แล้วเริ่ม live (`make service-install MODE=live` หรือ `make start MODE=live`)
+2. **วางหลังซื้อ**: เมื่อได้ Telegram `BUY` → ที่ [testnet.binance.vision](https://testnet.binance.vision) → Open Orders มีออเดอร์ขาย `STOP_LOSS` (หรือ `STOP_LOSS_LIMIT`) **หนึ่งรายการ**, client order id ขึ้นต้น `bbp`, จำนวน ≈ ขนาดไม้, stop price ≈ `SL` ใน Telegram × (1 − buffer%) — `make status MODE=live` แสดง `protective_order_id` ตรงกัน
+3. **รีสตาร์ทขณะ stop ค้าง**: หยุดแล้วเริ่มบอทใหม่ → ไม่มี `missing from wallet`/`quantity mismatch`/halt และยังมี stop ตัวเดิมตัวเดียว (ไม่ซ้ำ)
+4. **บอทขายเอง** (signal/TP/stop ของบอท): Order History มี stop สถานะ `CANCELED` **ก่อน** market sell, trades มี sell แถวเดียว, ไม่เหลือออเดอร์ `bbp` ค้าง
+5. **stop ทำงานขณะบอทดับ**: ตั้ง `risk.stop_loss_pct` แคบ (เช่น `0.3`) และ `exchange.protective_stop_buffer_pct: 0` บน testnet, รอเข้าไม้, หยุดบอท, รอจน Order History แสดง stop `FILLED`, เริ่มบอท → Telegram `SELL … (exchange_stop)`, ไม่มี market sell ซ้ำ, `make status` ไม่มี position — คืนค่า config เดิมหลังทดสอบ
+6. **ถูกยกเลิกนอกบอท**: ยกเลิก stop ด้วยมือขณะบอทรัน → ภายในรอบ poll ถัดไปได้แจ้งเตือน `protective stop canceled - placing it again` และมี `bbp` ตัวใหม่
+7. **ปิด feature**: ตั้ง `protective_stop: false` แล้วรีสตาร์ทขณะมี stop ค้าง → stop ถูกยกเลิก และบอทยังดูแลไม้ต่อด้วย stop ฝั่งบอท
+
+ผ่านครบแล้วจึงค่อยใช้กับเงินจริง (เริ่มจากจำนวนน้อย) — ถ้าข้อไหน FAIL ให้ปิด feature และแจ้งรายละเอียดจาก `make service-logs MODE=live`
+
+ขายเองด้วยมือขณะเปิด feature: **หยุดบอทก่อน** (ไม่งั้นบอทจะวาง stop ใหม่) แล้วยกเลิกออเดอร์ `bbp…` ใน Open Orders (เหรียญถูก lock อยู่) จึงขายได้
+
 ## เหตุการณ์ฉุกเฉิน
 
 ### บอทแจ้ง `⛔ HALTED … order state unknown`
@@ -172,7 +189,7 @@ make health MODE=live
 
 ### บอทหยุดเองด้วย `STOPPED - fatal error` (exit code 3)
 
-API key ผิด/หมดอายุ/ถูกจำกัดสิทธิ์/IP ไม่อยู่ใน whitelist หรือ symbol ผิด — แก้ `.env`/`config.yaml` แล้วเริ่มใหม่ **ถ้ามีไม้เปิดอยู่ stop ไม่ทำงานระหว่างที่บอทหยุด** ให้ดูแลเองบน Binance
+API key ผิด/หมดอายุ/ถูกจำกัดสิทธิ์/IP ไม่อยู่ใน whitelist หรือ symbol ผิด — แก้ `.env`/`config.yaml` แล้วเริ่มใหม่ **ถ้ามีไม้เปิดอยู่ stop ไม่ทำงานระหว่างที่บอทหยุด** ให้ดูแลเองบน Binance (ยกเว้นเปิด [`exchange.protective_stop`](#protective-stop) ซึ่ง stop บน Binance ยังทำงาน)
 
 ### ต้องการหยุดทุกอย่างทันที (kill switch ด้วยมือ)
 
@@ -180,7 +197,7 @@ API key ผิด/หมดอายุ/ถูกจำกัดสิทธิ�
 make stop MODE=live            # หรือ make down สำหรับ Docker
 ```
 
-ไม้ที่เปิดอยู่ยังค้างบน Binance — ขายเองบนแอป/เว็บ Binance ถ้าต้องการปิดสถานะ เมื่อเริ่มบอทใหม่ บอทจะเห็นว่าเหรียญหายไปและเลิกติดตามไม้นั้น
+ไม้ที่เปิดอยู่ยังค้างบน Binance — ขายเองบนแอป/เว็บ Binance ถ้าต้องการปิดสถานะ (ถ้าเปิด `exchange.protective_stop`: ยกเลิกออเดอร์ `bbp…` ก่อน เพราะเหรียญถูก lock) เมื่อเริ่มบอทใหม่ บอทจะเห็นว่าเหรียญหายไปและเลิกติดตามไม้นั้น
 
 ### เครื่องดับ/รีบูต
 

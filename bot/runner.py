@@ -87,6 +87,9 @@ class Runner:
             self.store,
             notifier or Notifier(),
             mode=mode + ("-testnet" if mode == "live" and cfg.testnet else ""),
+            protective_stop_buffer_pct=cfg.protective_stop_buffer_pct
+            if mode == "live" and cfg.protective_stop
+            else None,
         )
         self._stop = False
         self.exit_code = 0
@@ -103,6 +106,15 @@ class Runner:
         self.engine.load()  # also restores paper balances
         if not self.broker.live:
             return
+        now = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d %H:%M")
+        if self.engine.protective_buffer is not None and not self.broker.supports_protective_stop():
+            self.engine.protective_buffer = None
+            self.engine._halt(
+                f"exchange.protective_stop is on but {self.cfg.symbol} allows neither STOP_LOSS nor "
+                f"STOP_LOSS_LIMIT orders on {self.ex.id} - set it to false, then resume"
+            )
+        # before the wallet check: a stop resting on the exchange locks the position's coins
+        self.engine.reconcile_protective(now)
         base, _ = self.broker.balances()
         if self.engine.position:
             if base < self.engine.position.qty * 0.5:
@@ -225,6 +237,7 @@ class Runner:
         max_age = max(3 * self.cfg.poll_seconds, 90)
         stale = price_age is not None and price_age > max_age
         now = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d %H:%M")
+        self.engine.sync_protective(now)  # first: a stop that filled since the last tick changes the balances
         self.engine.apply_resume_request(price)
         bar_key = df.index[-1].isoformat()
         last = self.store.get("last_bar")

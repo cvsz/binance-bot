@@ -99,6 +99,6 @@ git diff constraints.txt               # review
 
 | หัวข้อ | เหตุผล |
 |---|---|
-| วาง stop/OCO บน Binance | stop ทำงานแม้บอทดับ — ความพยายามแรก (889271e) ถูกถอดออกเพราะไม่เคยวางออเดอร์ได้จริง; แบบที่ถูกต้องต้องยกเลิก/ตรวจ stop ฝั่ง exchange ก่อนบอทขายเอง (เหรียญถูก lock), บันทึก fill เมื่อ stop ฝั่ง exchange ทำงาน, ย้าย stop เมื่อ trailing และทดสอบบน Spot Testnet |
+| ยืนยัน stop บน exchange กับ Spot Testnet แล้วต่อยอดเป็น OCO | stop-loss บน Binance มีแล้ว (`exchange.protective_stop`, ปิดเป็นค่าเริ่มต้น) แต่ตรวจแบบ offline เท่านั้น — ต้องผ่าน checklist ใน [OPERATIONS.md](OPERATIONS.md#protective-stop); take-profit ยังเป็นฝั่งบอท (OCO ต้องจัดการ order list และ fill ของทั้งสองขา) |
 | Equity เฉพาะส่วนของบอทในโหมด live | ไม่ให้เหรียญเดิมในบัญชีมีผลต่อ sizing/kill switch |
 | Retry การเข้าไม้ซ้ำในแท่งเดียวกันหลัง ExchangeError | ปัจจุบันจะลองใหม่ทุกรอบ poll จนกว่าจะสำเร็จหรือแท่งใหม่มา |

@@ -27,6 +27,8 @@
 |---|---|---|
 | `name` | `binance` | `binance` (global), `binanceus` (Binance.US), หรือ `binanceth` (**Binance TH — เงินจริงเท่านั้น**, ใช้ adapter เฉพาะ `bot/th_exchange.py` เพราะ ccxt ไม่มีคลาสและ TH ใช้ `/api/v1`) — เปลี่ยน venue ต้องใช้ key prefix/DB suffix ใหม่ · `binanceth` + `testnet: true` จะถูกปฏิเสธ (TH ไม่มี testnet) |
 | `testnet` | `true` | เฉพาะ `true` / `false` (หรือ YAML boolean) — `bool("false")` ไม่ถูกแปลงเป็น false · `true` = Spot Testnet (เงินปลอม) · `false` = เงินจริง (ต้องผ่านประตูความปลอดภัยเพิ่ม ดู [SECURITY.md](SECURITY.md#real-money-gates)) |
+| `protective_stop` | `false` | **live เท่านั้น** (paper/backtest ไม่สนใจ): หลังซื้อวาง sell stop ค้างไว้บน Binance ใต้ stop ของบอท ให้ไม้ยังมี stop ขณะบอทดับ/ค้าง — หลักการและข้อจำกัดใน [RISK.md](RISK.md#protective-stop) · **ต้องผ่าน checklist บน Spot Testnet ก่อนใช้กับเงินจริง** ([OPERATIONS.md](OPERATIONS.md#protective-stop)) · `binanceth` ไม่รองรับ (ถูกปฏิเสธตอนโหลด config) |
+| `protective_stop_buffer_pct` | `0.5` | stop บน Binance ต่ำกว่า stop ของบอทกี่ % (`0` ≤ ค่า < `10`) — ขณะบอทรัน stop ของบอทจึงทำงานก่อนเสมอ · `0` = ระดับเดียวกัน (ถ้าทั้งสองฝั่งทำงานพร้อมกัน บอทบันทึก fill ของ Binance แทนการขายซ้ำ) |
 
 ### `strategy`
 

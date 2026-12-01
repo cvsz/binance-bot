@@ -112,6 +112,8 @@ class Position:
     peak: float
     opened_at: str
     pending_order_id: str | None = None  # client id of a sell whose result is unconfirmed
+    protective_order_id: str | None = None  # client id of the bot's sell stop resting on the exchange
+    protective_stop_price: float | None = None  # its trigger price
 
     @classmethod
     def from_state(cls, raw: dict) -> tuple[Position, dict[str, object]]:

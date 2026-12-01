@@ -86,6 +86,7 @@ sequenceDiagram
     R->>X: fetch_ohlcv (warmup+100 แท่ง) แล้วตัดแท่งที่ยังไม่ปิด
     R->>X: fetch_ticker → ราคาล่าสุด + timestamp
     R->>R: ถ้าราคาเก่าเกิน max(3 × poll_seconds, 90) → ข้ามการเปิดไม้ (ยังเช็ค stop ต่อ)
+    R->>E: sync_protective (live + exchange.protective_stop) → ตรวจ/บันทึก stop บน Binance ก่อนอ่าน balance
     R->>E: apply_resume_request (ถ้ามีคำขอจาก run.py resume)
     alt แท่งล่าสุดเป็นแท่งใหม่
         R->>E: on_signal(now, signal ของแท่งที่เพิ่งปิด, ราคาล่าสุด)
@@ -138,6 +139,16 @@ flowchart TD
 - ก่อนขาย: ถ้าในกระเป๋ามีเหรียญน้อยกว่าครึ่งของไม้ → `PositionMissingError`; ถ้ามูลค่าต่ำกว่าขั้นต่ำของตลาด → `DustError`
 - ขายเฉพาะจำนวนที่บอทซื้อเอง ไม่แตะเหรียญเดิมของผู้ใช้
 
+<a id="protective-stop"></a>
+### Stop สำรองบน exchange (`exchange.protective_stop`)
+
+ปิดเป็นค่าเริ่มต้น — พฤติกรรมฝั่งผู้ใช้อยู่ใน [RISK.md](RISK.md#protective-stop) ส่วนนี้อธิบายโครงสร้าง:
+
+- `LiveBroker`: `place_protective_stop()` (`STOP_LOSS` หรือ `STOP_LOSS_LIMIT` ตาม `orderTypes` ของ symbol, ใช้ client id ที่ caller บันทึกไว้แล้ว ผ่าน `_submit` เดิมจึงได้การค้นหาด้วย client id เมื่อเน็ตหลุด), `protective_stop_status()` / `cancel_protective_stop()` (อ้างด้วย `origClientOrderId`; `OrderNotFound` = ไม่มีบน exchange), `protective_fill()` (fill จากสถานะออเดอร์ + ค่าธรรมเนียมจาก `fetch_my_trades` เพราะ `GET /api/v3/order` ไม่มี fee)
+- `balances()` คืน base = free + `protected_qty` (เหรียญที่ stop ของบอท lock ไว้ยังเป็นของบอท) — `protected_qty` อัปเดตทุกครั้งที่ตรวจ/ยกเลิก/วาง stop
+- `Engine`: วางหลัง `_enter` บันทึก buy แล้ว (บันทึก `protective_order_id` **ก่อน** ส่ง) · `_exit` เรียก `_release_protective()` ก่อนขายเสมอ (stop ขายไปแล้ว → `_record_exit(…, "exchange_stop")` แทนการขาย) · `sync_protective()` ทุก tick · `_follow_trailing()` เมื่อ trailing ยก stop · `reconcile_protective()` ตอน `Runner.restore()` **ก่อน** เช็คกระเป๋า
+- ความผิดพลาดของ stop บน exchange ไม่ขวาง stop ฝั่งบอท: ตรวจสถานะไม่ได้ → ข้ามรอบ, วางไม่ได้ → แจ้งเตือนครั้งเดียวแล้วลองใหม่ทุก 5 นาที; ยกเว้น error กลุ่ม fatal (auth) ที่หยุดบอทตามนโยบายเดิม
+
 ### ลำดับชั้น exception ของ broker
 
 | Exception | ความหมาย | Engine ทำอะไร |
@@ -171,7 +182,7 @@ Backtest ใช้ DB ในหน่วยความจำ (ไม่เข�
 
 | Key | เนื้อหา | ผู้เขียน |
 |---|---|---|
-| `position` | `Position` ปัจจุบันหรือ `null` (รวม `pending_order_id` ถ้าส่งขายแล้วยังไม่รู้ผล) — ตอนโหลด field ที่ไม่รู้จักและเป็น `null` ถูกข้าม, ถ้ามีค่า → halt (ดู [RISK.md](RISK.md#halt-triggers)) | Engine |
+| `position` | `Position` ปัจจุบันหรือ `null` (รวม `pending_order_id` ถ้าส่งขายแล้วยังไม่รู้ผล, `protective_order_id`/`protective_stop_price` ของ stop บน exchange) — ตอนโหลด field ที่ไม่รู้จักและเป็น `null` ถูกข้าม, ถ้ามีค่า → halt (ดู [RISK.md](RISK.md#halt-triggers)) | Engine |
 | `risk` | `RiskState` (day, day_start_equity, trades_today, last_exit_bar, halted_reason, peak_equity) | Engine |
 | `bar_index` | ตัวนับแท่ง (ใช้กับ cooldown) | Engine |
 | `paper_balances` | `[base, quote]` (paper เท่านั้น) | Engine |

@@ -6,6 +6,9 @@ exchange:
   name: binance           # binance (Binance global) | binanceus (Binance.US)
                           # binanceth ยังไม่รองรับ: ccxt ไม่มีคลาสและ TH ใช้ /api/v1 (ccxt/ccxt#26585)
   testnet: true           # true = Spot Testnet (เงินปลอม) | false = เงินจริง
+  protective_stop: false  # live เท่านั้น: วาง sell stop ค้างไว้บน Binance ใต้ stop ของบอท (ทำงานแม้บอทดับ)
+                          # ผ่าน checklist บน Spot Testnet ก่อนใช้เงินจริง: docs/OPERATIONS.md#protective-stop
+  protective_stop_buffer_pct: 0.5  # stop บน Binance ต่ำกว่า stop ของบอทกี่ % (0 ถึง < 10)
                           # เปลี่ยน venue แล้วต้องใช้ key prefix ใหม่: BINANCEUS_API_KEY/SECRET
 
 strategy:

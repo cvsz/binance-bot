@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import asdict
 
+import ccxt
+
 from .broker import BrokerError, DustError, OrderStateUnknown, PositionMissingError
+from .errors import FATAL_ERRORS
 from .notify import NullNotifier
 from .risk import Position, RiskManager, RiskState
 from .store import Store
@@ -16,6 +20,9 @@ log = logging.getLogger(__name__)
 RESUME_KEY = "resume_requested"
 # keep a little quote back so a market buy plus its fee never exceeds the free balance
 LIVE_FEE_HEADROOM = 0.01
+# move the exchange-side protective stop only when the bot's stop rose at least this much
+PROTECTIVE_REPLACE_STEP = 0.0025
+PROTECTIVE_RETRY_SECONDS = 300  # after a failed placement, try again at most this often
 
 
 class Engine:
@@ -28,6 +35,7 @@ class Engine:
         notifier=None,
         mode: str = "paper",
         batch_mode: bool = False,
+        protective_stop_buffer_pct: float | None = None,
     ):
         self.symbol = symbol
         self.broker = broker
@@ -39,6 +47,11 @@ class Engine:
         self.bar_index = 0
         self._dirty: bool = False
         self._batch_mode: bool = batch_mode
+        # live only: rest a sell stop on the exchange this % below the bot's stop, so the
+        # position stays protected while the bot is down (None = off)
+        self.protective_buffer = protective_stop_buffer_pct
+        self._next_protective_attempt = 0.0
+        self._protective_alerted = False  # one alert per run of failed placements, not one per retry
 
     def _mark_dirty(self) -> None:
         self._dirty = True
@@ -169,6 +182,7 @@ class Engine:
             f"[{self.mode}] BUY {self.symbol} qty={fill.qty:.6f} @ {fill.price:.4f} "
             f"SL={stop:.4f} TP={take if take is None else round(take, 4)}"
         )
+        self._place_protective(ts)
 
     def _drop_position(self, ts: str, reason: str, detail: str) -> None:
         pos = self.position
@@ -214,7 +228,192 @@ class Engine:
         )
         self.notifier.send(f"[{self.mode}] SELL {self.symbol} ({reason}) @ {fill.price:.4f} PnL={pnl:+.2f}")
 
+    def _record_partial_exit(self, ts: str, fill, pos: Position, reason: str) -> None:
+        """Book part of the position sold (by a protective stop that then stopped); keep the rest."""
+        share = fill.qty / pos.qty if pos.qty else 1.0
+        cost = pos.cost_quote * share
+        pos.qty -= fill.qty
+        pos.cost_quote -= cost
+        self._mark_dirty()
+        self.save()
+        self.store.log_trade(
+            ts=ts,
+            mode=self.mode,
+            symbol=self.symbol,
+            side="sell",
+            qty=fill.qty,
+            price=fill.price,
+            quote=fill.quote,
+            reason=reason,
+            pnl_quote=fill.quote - cost,
+            order_id=fill.order_id,
+        )
+        self.notifier.send(
+            f"[{self.mode}] PARTIAL SELL {self.symbol} ({reason}) {fill.qty:.6f} @ {fill.price:.4f}; {pos.qty:.6f} left"
+        )
+
+    def _book_protective_fill(self, ts: str, state: dict | None) -> bool:
+        """Book whatever the exchange-side stop sold. True when that closed the position."""
+        pos = self.position
+        if pos is None or state is None:
+            return False
+        fill = self.broker.protective_fill(state)
+        if fill is None:
+            return False
+        rest_value = (pos.qty - fill.qty) * fill.price
+        if fill.qty >= pos.qty * 0.999999 or rest_value < self.broker.min_order_quote():
+            self._record_exit(ts, fill, pos, "exchange_stop")
+            return True
+        self._record_partial_exit(ts, fill, pos, "exchange_stop")
+        return False
+
+    def _clear_protective(self, pos: Position) -> None:
+        pos.protective_order_id = None
+        pos.protective_stop_price = None
+        self._mark_dirty()
+        self.save()
+
+    def _release_protective(self, ts: str) -> bool:
+        """Cancel the exchange-side stop before the bot sells (it locks the coins).
+
+        True when the position is gone: the stop had already sold it all. Raises
+        BrokerError when the stop is still open after the cancel; a network error
+        propagates. Either way nothing changes and the next tick tries again.
+        """
+        pos = self.position
+        if pos is None or not pos.protective_order_id:
+            return False
+        state = self.broker.cancel_protective_stop(pos.protective_order_id)
+        if state is not None and state.get("status") == "open":
+            raise BrokerError(f"protective stop {pos.protective_order_id} is still open after cancelling it")
+        self._clear_protective(pos)
+        return self._book_protective_fill(ts, state)
+
+    def _place_protective(self, ts: str) -> None:
+        """Rest the protective stop for the current position (live, when enabled)."""
+        pos = self.position
+        if pos is None or pos.protective_order_id or self.protective_buffer is None or not self.broker.live:
+            return
+        self._next_protective_attempt = time.monotonic() + PROTECTIVE_RETRY_SECONDS
+        trigger = pos.stop * (1 - self.protective_buffer / 100)
+        # persist the client id BEFORE submitting: after a crash mid-submission the restart
+        # looks the stop up by this id instead of mistaking its locked coins for a missing position
+        pos.protective_order_id = self.broker.new_client_id("protect")
+        pos.protective_stop_price = trigger
+        self._mark_dirty()
+        self.save()
+        try:
+            pos.protective_stop_price = self.broker.place_protective_stop(pos.qty, trigger, pos.protective_order_id)
+        except OrderStateUnknown as exc:
+            log.warning("%s protective stop state unknown (checked next tick): %s", ts, exc)
+        except FATAL_ERRORS:
+            raise
+        except (BrokerError, ccxt.BaseError) as exc:
+            self._clear_protective(pos)
+            log.error("%s protective stop not placed: %s", ts, exc)
+            if not self._protective_alerted:
+                self._protective_alerted = True
+                self.notifier.send(
+                    f"[{self.mode}] ⚠️ protective stop NOT placed on the exchange ({exc}); retrying every "
+                    f"{PROTECTIVE_RETRY_SECONDS // 60} min - the bot-side stop still works while the bot runs"
+                )
+            return
+        else:
+            self._protective_alerted = False
+        self._mark_dirty()
+        self.save()
+
+    def sync_protective(self, ts: str) -> None:
+        """Reconcile the exchange-side stop: book what it sold, re-place it when it is gone.
+
+        The runner calls this once per live tick, before anything reads the balances (a
+        stop that filled since the last tick no longer locks coins). Exchange trouble only
+        skips it: the bot-side stop, which runs next, must never depend on it.
+        """
+        pos = self.position
+        if pos is None or self.protective_buffer is None or not self.broker.live:
+            return
+        if not pos.protective_order_id:
+            if time.monotonic() >= self._next_protective_attempt:
+                self._place_protective(ts)
+            return
+        try:
+            state = self.broker.protective_stop_status(pos.protective_order_id)
+        except FATAL_ERRORS:
+            raise
+        except ccxt.BaseError as exc:
+            log.warning("%s protective stop status unavailable: %s", ts, exc)
+            return
+        self._settle_protective(ts, state, place=True)
+
+    def _settle_protective(self, ts: str, state: dict | None, place: bool) -> None:
+        """Act on the stop's state: nothing while open, else book its fill and re-place it."""
+        pos = self.position
+        if pos is None:
+            return
+        status = state.get("status") if state else None
+        if status == "open":
+            return  # resting, or partly filled and still working: nothing to book yet
+        cid = pos.protective_order_id
+        self._clear_protective(pos)
+        if self._book_protective_fill(ts, state) or self.position is None:
+            return
+        log.warning("%s protective stop %s is %s", ts, cid, status or "unknown to the exchange")
+        self.notifier.send(
+            f"[{self.mode}] ⚠️ protective stop {status or 'missing on the exchange'} - "
+            + ("placing it again" if place else "placing it again on the first tick")
+        )
+        if place:
+            self._place_protective(ts)
+
+    def reconcile_protective(self, ts: str) -> None:
+        """At startup, before the wallet check: settle a stop left on the exchange.
+
+        Books what it sold while the bot was down, and takes it down when the feature has
+        been switched off since. Errors propagate: without the stop's state, the wallet
+        check would mistake its locked coins for a missing position. Placing a missing
+        stop waits for the first tick, after that check.
+        """
+        pos = self.position
+        if pos is None or not pos.protective_order_id or not self.broker.live:
+            return
+        if self.protective_buffer is None:
+            log.warning("%s exchange.protective_stop is off: cancelling stop %s", ts, pos.protective_order_id)
+            try:
+                self._release_protective(ts)
+            except BrokerError as exc:
+                log.error("%s %s", ts, exc)
+                self.notifier.send(f"[{self.mode}] ⚠️ could not take the protective stop down: {exc}")
+            return
+        self._settle_protective(ts, self.broker.protective_stop_status(pos.protective_order_id), place=False)
+
+    def _follow_trailing(self, ts: str) -> None:
+        """Move the exchange-side stop up with the bot's trailing stop (in steps)."""
+        pos = self.position
+        if pos is None or not pos.protective_order_id or self.protective_buffer is None:
+            return
+        trigger = pos.stop * (1 - self.protective_buffer / 100)
+        if pos.protective_stop_price and trigger < pos.protective_stop_price * (1 + PROTECTIVE_REPLACE_STEP):
+            return
+        try:
+            if self._release_protective(ts):
+                return
+        except BrokerError as exc:
+            log.warning("%s protective stop not moved: %s", ts, exc)
+            return
+        self._place_protective(ts)
+
     def _exit(self, ts: str, price: float, reason: str) -> None:
+        pos = self.position
+        if pos is None:
+            return
+        try:
+            if self._release_protective(ts):
+                return  # the exchange-side stop had already sold it: booked, nothing left to sell
+        except BrokerError as exc:
+            log.error("%s sell postponed (%s): %s", ts, reason, exc)
+            self.notifier.send(f"[{self.mode}] ⚠️ SELL postponed {self.symbol} ({reason}): {exc}")
+            return
         pos = self.position
         if pos is None:
             return
@@ -274,6 +473,7 @@ class Engine:
             # the new stop may already have been breached by this very bar's low
             if low <= pos.stop:
                 return self._exit(ts, pos.stop, "trailing_stop")
+            self._follow_trailing(ts)
 
     def on_signal(self, ts: str, signal: int, price: float, mark_price: float | None = None) -> None:
         """Called once per closed bar with that bar's strategy signal.

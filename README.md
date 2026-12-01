@@ -129,7 +129,7 @@ docker compose logs -f
 
 ## ข้อควรรู้
 - **Long-only spot**: ซื้อแล้วขาย ไม่มี short/leverage/futures (ตั้งใจเพื่อความปลอดภัย)
-- **Stop-loss/TP ทำงานฝั่งบอท** (บอทเช็คราคาทุก `poll_seconds`) ถ้าบอทดับ stop จะไม่ทำงาน — ควรรันบน VPS/Docker ที่ `restart: unless-stopped` และเปิดแจ้งเตือน Telegram
+- **Stop-loss/TP ทำงานฝั่งบอท** (บอทเช็คราคาทุก `poll_seconds`) ถ้าบอทดับ stop จะไม่ทำงาน — ควรรันเป็น systemd service/Docker ที่ restart เอง และเปิดแจ้งเตือน Telegram; หรือเปิด `exchange.protective_stop` (live, ปิดเป็นค่าเริ่มต้น) ให้วาง sell stop สำรองไว้บน Binance — ต้องผ่าน checklist บน Spot Testnet ก่อน ([OPERATIONS.md](docs/OPERATIONS.md#protective-stop))
 - จำกัดขาดทุนรายวันนับตามวัน **UTC** (07:00 เวลาไทย)
 - ในโหมด live ขนาดไม้/ขาดทุนรายวัน/drawdown คำนวณจาก **ยอดทั้งบัญชี** (base + quote) ถ้ามีเหรียญเดิมอยู่ ราคาเหรียญเดิมจะมีผลด้วย — แนะนำใช้ sub-account แยกสำหรับบอท
 - config เข้มงวด: ชื่อ key ที่สะกดผิดทุก section ถูกปฏิเสธ, `testnet` ต้องเป็น `true`/`false` (ไม่แปลง `"false"` เป็น false), `db_path` ห้ามมี `..`
