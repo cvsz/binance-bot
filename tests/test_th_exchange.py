@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import io
+from decimal import Decimal
 import urllib.error
 
 import ccxt
@@ -52,6 +53,34 @@ def test_load_markets_and_precision_helpers():
     assert float(ex.cost_to_precision("BTC/THB", 100.999)) <= 100.999
     with pytest.raises(ccxt.InvalidOrder):
         ex.amount_to_precision("BTC/THB", 0.000001)
+
+
+@pytest.mark.parametrize(
+    ("step", "amount", "expected"),
+    [
+        ("0.005", 1.234567, "1.23"),
+        ("0.05", 1.234567, "1.2"),
+        ("0.25", 1.234567, "1"),
+        ("1", 1.999999, "1"),
+    ],
+)
+def test_amount_precision_uses_exact_non_power_of_ten_steps(step, amount, expected):
+    ex = make_exchange()
+    ex.load_markets()
+    ex.markets["BTC/THB"]["precision"]["amount"] = float(step)
+    result = ex.amount_to_precision("BTC/THB", amount)
+    assert result == expected
+    assert Decimal(result) % Decimal(step) == 0
+    assert Decimal(result) <= Decimal(str(amount))
+
+
+def test_round_down_rejects_invalid_values_and_steps():
+    with pytest.raises(ccxt.InvalidOrder):
+        THExchange._round_down(float("nan"), 0.01)
+    with pytest.raises(ccxt.InvalidOrder):
+        THExchange._round_down(1, 0)
+    with pytest.raises(ccxt.InvalidOrder):
+        THExchange._round_down(-1, 0.01)
 
 
 def test_public_market_data_shapes(monkeypatch):
