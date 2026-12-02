@@ -49,6 +49,11 @@ class Store:
             CREATE TABLE IF NOT EXISTS equity (ts TEXT PRIMARY KEY, equity REAL, price REAL);
             """
         )
+        # Add an idempotency key without rewriting historical rows.
+        trade_columns = {row[1] for row in self.db.execute("PRAGMA table_info(trades)")}
+        if "event_key" not in trade_columns:
+            self.db.execute("ALTER TABLE trades ADD COLUMN event_key TEXT")
+        self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_trades_event_key ON trades(event_key) WHERE event_key IS NOT NULL")
 
     def close(self) -> None:
         """Release the process-level lock and close the database."""
@@ -58,14 +63,48 @@ class Store:
                 self._file_lock = None
             self.db.close()
 
+    @staticmethod
+    def _trade_event_key(row: dict) -> str | None:
+        order_id = row.get("order_id")
+        if not order_id:
+            return None
+        return ":".join(str(row.get(key, "")) for key in ("mode", "symbol", "side", "order_id"))
+
     def log_trade(self, **row) -> None:
         unknown = set(row) - set(TRADE_COLS)
         if unknown:
             raise ValueError(f"unknown trade columns: {sorted(unknown)}")
         cols = [c for c in TRADE_COLS if c in row]
-        sql = f"INSERT INTO trades ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})"  # noqa: S608 - whitelisted
+        values = [row[c] for c in cols]
+        event_key = self._trade_event_key(row)
+        if event_key is not None:
+            cols.append("event_key")
+            values.append(event_key)
+        sql = f"INSERT OR IGNORE INTO trades ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})"  # noqa: S608 - whitelisted
         with self._lock, self.db:
-            self.db.execute(sql, tuple(row[c] for c in cols))
+            self.db.execute(sql, tuple(values))
+
+    def commit_state_and_trade(self, items: dict, trade: dict) -> bool:
+        """Atomically persist engine state and one idempotent exchange trade event."""
+        unknown = set(trade) - set(TRADE_COLS)
+        if unknown:
+            raise ValueError(f"unknown trade columns: {sorted(unknown)}")
+        cols = [c for c in TRADE_COLS if c in trade]
+        values = [trade[c] for c in cols]
+        event_key = self._trade_event_key(trade)
+        if event_key is not None:
+            cols.append("event_key")
+            values.append(event_key)
+        sql = f"INSERT OR IGNORE INTO trades ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})"  # noqa: S608 - whitelisted
+        with self._lock, self.db:
+            cur = self.db.execute(sql, tuple(values))
+            if cur.rowcount == 0:
+                return False
+            self.db.executemany(
+                "INSERT OR REPLACE INTO state (k, v) VALUES (?, ?)",
+                [(key, json.dumps(value)) for key, value in items.items()],
+            )
+        return True
 
     def trades(self, limit: int | None = None) -> list[dict]:
         with self._lock:
