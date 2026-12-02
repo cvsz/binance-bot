@@ -110,8 +110,8 @@ class Runner:
         if self.engine.protective_buffer is not None and not self.broker.supports_protective_stop():
             self.engine.protective_buffer = None
             self.engine._halt(
-                f"exchange.protective_stop is on but {self.cfg.symbol} allows neither STOP_LOSS nor "
-                f"STOP_LOSS_LIMIT orders on {self.ex.id} - set it to false, then resume"
+                f"exchange.protective_stop is on but {self.cfg.symbol} does not support STOP_LOSS market orders "
+                f"on {self.ex.id}; STOP_LOSS_LIMIT is intentionally disabled - set it to false, then resume"
             )
         # before the wallet check: a stop resting on the exchange locks the position's coins
         self.engine.reconcile_protective(now)
