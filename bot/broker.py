@@ -14,8 +14,8 @@ from .errors import DEFINITE_REJECTIONS, FATAL_ERRORS
 
 log = logging.getLogger(__name__)
 
-# STOP_LOSS_LIMIT fallback (symbols without STOP_LOSS): the limit sits this far below the trigger
-PROTECTIVE_LIMIT_OFFSET_PCT = 1.0
+# Protective exits use STOP_LOSS market orders only. STOP_LOSS_LIMIT can trigger
+# without filling during a gap, so it is deliberately not treated as guaranteed protection.
 
 
 @dataclass
@@ -276,13 +276,14 @@ class LiveBroker:
 
     def supports_protective_stop(self) -> bool:
         types = self._order_types()
-        return "STOP_LOSS" in types or "STOP_LOSS_LIMIT" in types
+        # A stop-limit may remain unfilled after a fast gap; do not advertise it as protective.
+        return "STOP_LOSS" in types
 
     def place_protective_stop(self, qty: float, trigger: float, client_order_id: str) -> float:
         """Rest a sell stop for the position on the exchange; returns the trigger as placed.
 
-        STOP_LOSS (a market sell once triggered) where the symbol allows it, else
-        STOP_LOSS_LIMIT with the limit PROTECTIVE_LIMIT_OFFSET_PCT below the trigger.
+        STOP_LOSS (a market sell once triggered) only. STOP_LOSS_LIMIT is deliberately
+        not used because it can trigger without filling during a fast price gap.
         The caller persists ``client_order_id`` first, so a crash right after submission
         still leaves a stop the bot can find. The coins stay locked until it fills or is
         cancelled. Raises BrokerError when it was not placed, OrderStateUnknown when that
@@ -301,18 +302,15 @@ class LiveBroker:
                 f"{amount:.8f} {self.base_ccy} at {stop_price} is below the exchange minimum for a stop order"
             )
         types = self._order_types()
-        order_type: str = "STOP_LOSS"
-        limit: float | None = None
-        params: dict[str, object] = {"stopPrice": stop_price}
         if "STOP_LOSS" not in types:
-            if "STOP_LOSS_LIMIT" not in types:
-                raise BrokerError(f"{self.symbol} allows neither STOP_LOSS nor STOP_LOSS_LIMIT orders")
-            order_type = "STOP_LOSS_LIMIT"
-            limit = float(self.ex.price_to_precision(self.symbol, stop_price * (1 - PROTECTIVE_LIMIT_OFFSET_PCT / 100)))
-            params["timeInForce"] = "GTC"
+            raise BrokerError(
+                f"{self.symbol} does not support STOP_LOSS market orders; "
+                "STOP_LOSS_LIMIT is intentionally disabled because it may not fill after a price gap"
+            )
+        params: dict[str, object] = {"stopPrice": stop_price}
 
         def create(extra: dict) -> dict:
-            return dict(self.ex.create_order(self.symbol, order_type, "sell", amount, limit, {**params, **extra}))
+            return dict(self.ex.create_order(self.symbol, "STOP_LOSS", "sell", amount, None, {**params, **extra}))
 
         try:
             self._submit("protect", create, client_order_id)
