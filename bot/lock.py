@@ -87,6 +87,14 @@ class Lock:
         self.release()
 
 
+def _boot_id() -> str | None:
+    """Identity of the current boot (Linux); None where it is not available."""
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
 def _hostname() -> str:
     try:
         return os.uname().nodename
@@ -107,7 +115,7 @@ def _publish(path: str, pid: int, host: str, token: str) -> bool:
     draft_path = Path(path).parent / draft
     try:
         draft_path.write_text(
-            json.dumps({"pid": pid, "host": host, "token": token}),
+            json.dumps({"pid": pid, "host": host, "token": token, "boot": _boot_id()}),
             encoding="utf-8",
         )
     except OSError:
@@ -145,6 +153,10 @@ def _is_stale(holder: dict, me_pid: int, me_host: str, my_token: str) -> bool:
     """Return True if ``holder`` describes a dead process or another host."""
     if holder.get("host") != me_host:
         return False  # another machine: never take
+    boot = _boot_id()
+    if boot and holder.get("boot") and holder.get("boot") != boot:
+        return True  # taken before this machine last booted: its holder cannot be alive,
+        # even if its process number now belongs to another process
     if holder.get("pid") == me_pid:
         # This process's own number: another lock by it is one left by an
         # earlier process that had the number, unless it is us right now.

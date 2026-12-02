@@ -116,7 +116,7 @@ port pattern จากโปรเจกต์ [zksato](https://github.com/cvsz/
 | เครื่องที่รันบอทถูกเจาะ | ผู้บุกรุกใช้ key เทรดได้ | IP whitelist ไม่ช่วยกรณีนี้ — ใช้ sub-account เงินจำกัด, ปิด withdrawal |
 | Dashboard เปิดสู่อินเทอร์เน็ตโดยไม่ตั้งใจ | ข้อมูลพอร์ตรั่ว | ต้องมี token เมื่อ bind นอก localhost; อ่านอย่างเดียว |
 | เน็ตหลุดหลังส่งออเดอร์ | ไม้ไม่ถูกติดตาม (ไม่มี stop) | ค้นหาออเดอร์ด้วย client order id; ไม่แน่ใจ → halt + แจ้งเตือน |
-| บอทหยุดทำงาน | stop ไม่ทำงาน | healthcheck, Docker restart, แจ้งเตือน Telegram |
+| บอทหยุดทำงาน | stop ฝั่งบอทไม่ทำงาน | healthcheck, systemd/Docker restart, แจ้งเตือน Telegram; ทางเลือก: stop สำรองบน Binance (`exchange.protective_stop`, [RISK.md](RISK.md#protective-stop)) |
 | เทรดเงินจริงโดยไม่ตั้งใจ | ขาดทุน | ประตู 4 ชั้น, testnet เป็นค่าเริ่มต้น |
 
 ## รายงานปัญหาด้านความปลอดภัย

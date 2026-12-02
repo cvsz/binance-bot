@@ -22,6 +22,7 @@ make dashboard      # http://localhost:8080
 | [CONFIGURATION.md](CONFIGURATION.md) | ทุกค่าใน `config.yaml` และ `.env` พร้อมกฎ validation | ตั้งค่าบอท |
 | [RISK.md](RISK.md) | ขนาดไม้, stop/TP/trailing, kill switch, การ halt/resume | ก่อนรัน live |
 | [STRATEGIES.md](STRATEGIES.md) | กลยุทธ์ที่มี, การเพิ่มกลยุทธ์ใหม่, วิธี backtest ให้ไม่หลอกตัวเอง | ปรับ/เพิ่มกลยุทธ์ |
+| [RESEARCH.md](RESEARCH.md) | 4 research gates (permutation test, walk-forward), ledger + FDR, holdout, การรันทุกคืน | ก่อนเชื่อผล backtest ใดๆ |
 | [OPERATIONS.md](OPERATIONS.md) | Runbook: เส้นทาง backtest → paper → testnet → เงินจริง, tmux, Docker, backup, เหตุการณ์ฉุกเฉิน | รันและดูแลบอท |
 | [PRODUCTION.md](PRODUCTION.md) | ความพร้อม production: exit gate, checklist ก่อนเงินจริง, monitoring, backup/restore, change control | ก่อน/หลังปล่อยบอทให้รันจริง |
 | [SECURITY.md](SECURITY.md) | API key, permission ไฟล์, dashboard, threat model | ก่อนใส่ API key จริง |
@@ -35,5 +36,5 @@ make dashboard      # http://localhost:8080
 
 - **Spot long-only** — ไม่มี short, margin, futures, leverage
 - **คู่เทรดเดียวต่อโปรเซส** — ต้องการหลายเหรียญให้รันหลายโปรเซสด้วย config/`db_path` แยกกัน
-- **Market order เท่านั้น** และ **stop-loss ทำงานฝั่งบอท** — ถ้าบอทดับ stop ไม่ทำงาน (ดู [RISK.md](RISK.md#bot-side-stops))
+- **Market order** และ **stop-loss ทำงานฝั่งบอท** — ถ้าบอทดับ stop ไม่ทำงาน (ดู [RISK.md](RISK.md#bot-side-stops)) เว้นแต่เปิด stop สำรองบน Binance (`exchange.protective_stop`, live, ปิดเป็นค่าเริ่มต้น — [RISK.md](RISK.md#protective-stop))
 - รองรับ **Binance global** (binance.com), **Binance.US** และ **Binance TH** (ผ่าน adapter เฉพาะ [SECURITY.md](SECURITY.md#api-key-types); TH เป็น **เงินจริงเท่านั้น** ไม่มี testnet และต้องผ่านประตู `--real-money` เหมือน venue อื่น)

@@ -112,9 +112,22 @@ class Position:
     peak: float
     opened_at: str
     pending_order_id: str | None = None  # client id of a sell whose result is unconfirmed
-    # Server-side order IDs for exchange-managed stop-loss / take-profit (OCO)
-    stop_order_id: str | None = None  # server-side stop-loss order id
-    take_order_id: str | None = None  # server-side take-profit order id
+    protective_order_id: str | None = None  # client id of the bot's sell stop resting on the exchange
+    protective_stop_price: float | None = None  # its trigger price
+
+    @classmethod
+    def from_state(cls, raw: dict) -> tuple[Position, dict[str, object]]:
+        """Rebuild a stored position, tolerating fields written by other versions.
+
+        Returns the position plus every unknown field that carries a value. Unknown
+        fields set to ``None`` are dropped silently; a non-empty second item means the
+        stored state references something this version cannot manage (for example an
+        exchange-side order id), so the caller must fail closed.
+        """
+        known = {f.name for f in fields(cls)}
+        position = cls(**{k: v for k, v in raw.items() if k in known})
+        unmanaged = {k: v for k, v in raw.items() if k not in known and v is not None}
+        return position, unmanaged
 
 
 @dataclass

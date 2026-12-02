@@ -1,0 +1,35 @@
+# systemd USER unit template: run the bot 24/7 on Linux or WSL2 (with systemd enabled).
+#   install:  make service-install MODE=paper      (docs/OPERATIONS.md#systemd)
+# The instance name is the run.py mode: binance-bot@paper or binance-bot@live.
+# "live" trades on the testnet while config.yaml has exchange.testnet: true. A service
+# never trades real money: that needs --real-money, which this unit never passes, so with
+# testnet: false run.py refuses with exit code 2 and the unit stays stopped.
+# @REPO@ is replaced with the repository path by `make service-install`.
+
+[Unit]
+Description=Binance spot bot (%i)
+Documentation=file://@REPO@/docs/OPERATIONS.md
+# keep retrying through long exchange or network outages instead of giving up
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=main
+WorkingDirectory=@REPO@
+ExecStart=@REPO@/.venv/bin/python run.py %i
+Environment=LOG_FORMAT=json PYTHONUNBUFFERED=1
+# Exit 2 (config error, live refused, DB in use) and 3 (fatal exchange error such as an
+# invalid API key) cannot be fixed by restarting: stay down so the alert reaches a human.
+Restart=on-failure
+RestartSec=30
+RestartPreventExitStatus=2 3
+# The loop pings systemd even while idle; a step that hangs for 5 minutes is killed and
+# restarted, and the restart reconciles the wallet with the saved position.
+WatchdogSec=300
+TimeoutStartSec=180
+TimeoutStopSec=60
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

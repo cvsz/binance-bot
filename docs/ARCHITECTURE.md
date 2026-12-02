@@ -6,11 +6,15 @@
 flowchart LR
     subgraph CLI["run.py (CLI)"]
         BT[backtest]
+        RS[research]
         RN[paper / live]
         OPS[status / health / resume / backup]
         DB[dashboard]
     end
     BT --> BACK[bot/backtest.py]
+    RS --> RES[bot/research.py] --> BACK
+    RES --> PERM[bot/permutation.py]
+    RES --> LEDG[(bot/ledger.py\nresearch.db)]
     RN --> RUN[bot/runner.py]
     BACK --> ENG[bot/engine.py]
     RUN --> ENG
@@ -44,7 +48,12 @@ Venue (`bot/venues.py`) จับคู่ `exchange.name` กับ ccxt class 
 | `bot/broker.py` | `PaperBroker` (จำลองค่าธรรมเนียม/slippage) และ `LiveBroker` (market order ผ่าน ccxt + การกู้ออเดอร์) พร้อมลำดับชั้น exception | ccxt |
 | `bot/engine.py` | ตรรกะเข้า/ออก, จัดการ stop/TP/trailing, บันทึกสถานะ, จัดการ error ของ broker, halt/resume | `broker`, `risk`, `store`, `notify` |
 | `bot/backtest.py` | วนทีละแท่งผ่าน `Engine` + `PaperBroker`, คำนวณสถิติ | `engine` |
-| `bot/runner.py` | ลูป paper/live: ดึงแท่งเทียน, ตรวจแท่งใหม่, เรียก engine, heartbeat, จัดการ error/backoff, signal handling | ccxt, `engine`, `data` |
+| `bot/research.py` | 4 research gates: optimize grid (plateau = maximin), MCPT, walk-forward, walk-forward MCPT, holdout; กระจายงานหลาย process แบบ deterministic | `backtest`, `permutation` |
+| `bot/permutation.py` | bar permutation (log space, สลับ gap และรูปทรงแท่งแยกกัน) | numpy, pandas |
+| `bot/ledger.py` | SQLite ledger ของทุกการทดสอบ + Benjamini–Hochberg | sqlite3 |
+| `bot/research_report.py` | `report.json`, `summary.md`, CSV และแถว ledger จากผลของ gate | `research`, `ledger` |
+| `bot/runner.py` | ลูป paper/live: ดึงแท่งเทียน, ตรวจแท่งใหม่, เรียก engine, heartbeat, จัดการ error/backoff, signal handling, แจ้ง systemd (READY/WATCHDOG/STOPPING), รอส่ง alert สุดท้าย และปลด lock ของ DB ตอนจบ | ccxt, `engine`, `data`, `watchdog` |
+| `bot/watchdog.py` | `SystemdNotifier`: sd_notify ผ่าน `NOTIFY_SOCKET` (no-op ถ้าไม่ได้รันใต้ systemd) | socket |
 | `bot/data.py` | ดึง OHLCV แบบแบ่งหน้า, ตัดแท่งที่ยังไม่ปิด, โหลด CSV | pandas |
 | `bot/store.py` | SQLite: ตาราง trades/state/equity, เขียนหลาย key ใน transaction เดียว, โหมด read-only | sqlite3 |
 | `bot/notify.py` | ส่ง Telegram (ไม่บังคับ) + กันข้อความซ้ำ | urllib |
@@ -77,6 +86,7 @@ sequenceDiagram
     R->>X: fetch_ohlcv (warmup+100 แท่ง) แล้วตัดแท่งที่ยังไม่ปิด
     R->>X: fetch_ticker → ราคาล่าสุด + timestamp
     R->>R: ถ้าราคาเก่าเกิน max(3 × poll_seconds, 90) → ข้ามการเปิดไม้ (ยังเช็ค stop ต่อ)
+    R->>E: sync_protective (live + exchange.protective_stop) → ตรวจ/บันทึก stop บน Binance ก่อนอ่าน balance
     R->>E: apply_resume_request (ถ้ามีคำขอจาก run.py resume)
     alt แท่งล่าสุดเป็นแท่งใหม่
         R->>E: on_signal(now, signal ของแท่งที่เพิ่งปิด, ราคาล่าสุด)
@@ -106,7 +116,9 @@ sequenceDiagram
 
 การแยกประเภทอยู่ใน `bot/errors.py` (port pattern จาก zksato ภายใต้ MIT) — ดู [SECURITY.md](SECURITY.md#fail-closed-order-outcomes)
 
-SIGINT/SIGTERM → ตั้ง flag หยุด, บันทึกสถานะ, ส่งข้อความ "bot stopped" แล้วออก
+SIGINT/SIGTERM → ตั้ง flag หยุด, บันทึกสถานะ, ส่งข้อความ "bot stopped" แล้วออก — ก่อนออกจะรอให้ข้อความที่ค้างส่งเสร็จ (สูงสุด 10 วินาที) และปลด lock ของ DB ที่ Runner เปิดเอง
+
+ใต้ systemd (`Type=notify`): ส่ง `READY=1` หลัง `restore()`, ส่ง `WATCHDOG=1` ทั้งหลังแต่ละ tick และระหว่างรอ (ลูปที่ว่างคือลูปที่ยังทำงาน — มีเพียง `step()` ที่ค้างเท่านั้นที่ทำให้ ping หาย) และ `STOPPING=1` ตอนปิด
 
 ## การส่งคำสั่งแบบ live (`LiveBroker`)
 
@@ -126,6 +138,16 @@ flowchart TD
 - ถ้าส่งออเดอร์แล้วไม่รู้ผล (`OrderStateUnknown`) engine จะเก็บ client order id ไว้ใน position และพยายามค้นหาด้วย `fill_from_order()` ก่อนส่งขายใหม่ หากออเดอร์ fill จริงจะบันทึก sell/PnL ให้ครบ แทนที่จะปล่อยให้ position ถูกทิ้งแบบ `missing`
 - ก่อนขาย: ถ้าในกระเป๋ามีเหรียญน้อยกว่าครึ่งของไม้ → `PositionMissingError`; ถ้ามูลค่าต่ำกว่าขั้นต่ำของตลาด → `DustError`
 - ขายเฉพาะจำนวนที่บอทซื้อเอง ไม่แตะเหรียญเดิมของผู้ใช้
+
+<a id="protective-stop"></a>
+### Stop สำรองบน exchange (`exchange.protective_stop`)
+
+ปิดเป็นค่าเริ่มต้น — พฤติกรรมฝั่งผู้ใช้อยู่ใน [RISK.md](RISK.md#protective-stop) ส่วนนี้อธิบายโครงสร้าง:
+
+- `LiveBroker`: `place_protective_stop()` (`STOP_LOSS` หรือ `STOP_LOSS_LIMIT` ตาม `orderTypes` ของ symbol, ใช้ client id ที่ caller บันทึกไว้แล้ว ผ่าน `_submit` เดิมจึงได้การค้นหาด้วย client id เมื่อเน็ตหลุด), `protective_stop_status()` / `cancel_protective_stop()` (อ้างด้วย `origClientOrderId`; `OrderNotFound` = ไม่มีบน exchange), `protective_fill()` (fill จากสถานะออเดอร์ + ค่าธรรมเนียมจาก `fetch_my_trades` เพราะ `GET /api/v3/order` ไม่มี fee)
+- `balances()` คืน base = free + `protected_qty` (เหรียญที่ stop ของบอท lock ไว้ยังเป็นของบอท) — `protected_qty` อัปเดตทุกครั้งที่ตรวจ/ยกเลิก/วาง stop
+- `Engine`: วางหลัง `_enter` บันทึก buy แล้ว (บันทึก `protective_order_id` **ก่อน** ส่ง) · `_exit` เรียก `_release_protective()` ก่อนขายเสมอ (stop ขายไปแล้ว → `_record_exit(…, "exchange_stop")` แทนการขาย) · `sync_protective()` ทุก tick · `_follow_trailing()` เมื่อ trailing ยก stop · `reconcile_protective()` ตอน `Runner.restore()` **ก่อน** เช็คกระเป๋า
+- ความผิดพลาดของ stop บน exchange ไม่ขวาง stop ฝั่งบอท: ตรวจสถานะไม่ได้ → ข้ามรอบ, วางไม่ได้ → แจ้งเตือนครั้งเดียวแล้วลองใหม่ทุก 5 นาที; ยกเว้น error กลุ่ม fatal (auth) ที่หยุดบอทตามนโยบายเดิม
 
 ### ลำดับชั้น exception ของ broker
 
@@ -160,7 +182,7 @@ Backtest ใช้ DB ในหน่วยความจำ (ไม่เข�
 
 | Key | เนื้อหา | ผู้เขียน |
 |---|---|---|
-| `position` | `Position` ปัจจุบันหรือ `null` (รวม `pending_order_id` ถ้าส่งขายแล้วยังไม่รู้ผล) | Engine |
+| `position` | `Position` ปัจจุบันหรือ `null` (รวม `pending_order_id` ถ้าส่งขายแล้วยังไม่รู้ผล, `protective_order_id`/`protective_stop_price` ของ stop บน exchange) — ตอนโหลด field ที่ไม่รู้จักและเป็น `null` ถูกข้าม, ถ้ามีค่า → halt (ดู [RISK.md](RISK.md#halt-triggers)) | Engine |
 | `risk` | `RiskState` (day, day_start_equity, trades_today, last_exit_bar, halted_reason, peak_equity) | Engine |
 | `bar_index` | ตัวนับแท่ง (ใช้กับ cooldown) | Engine |
 | `paper_balances` | `[base, quote]` (paper เท่านั้น) | Engine |

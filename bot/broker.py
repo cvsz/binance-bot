@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import secrets
 import time
@@ -12,6 +13,9 @@ import ccxt
 from .errors import DEFINITE_REJECTIONS, FATAL_ERRORS
 
 log = logging.getLogger(__name__)
+
+# STOP_LOSS_LIMIT fallback (symbols without STOP_LOSS): the limit sits this far below the trigger
+PROTECTIVE_LIMIT_OFFSET_PCT = 1.0
 
 
 @dataclass
@@ -96,7 +100,8 @@ class PaperBroker:
 
 
 class LiveBroker:
-    """Binance spot through ccxt. Only market orders; respects exchange limits/precision.
+    """Binance spot through ccxt. Market orders to enter and exit, plus the optional protective
+    stop resting on the exchange; respects exchange limits/precision.
 
     Quantities are measured from balance deltas, so fees charged in the base asset
     (or in BNB) are handled correctly. Every order carries a client order id so that
@@ -122,6 +127,9 @@ class LiveBroker:
         self.balance_cache_ttl = balance_cache_ttl
         self._balance_cache: tuple[float, float] | None = None
         self._balance_cache_time: float = 0.0
+        # base coins locked by the bot's own protective stop: still the bot's, so they count
+        # in balances() (equity, sizing, wallet checks) although the exchange reports them as used
+        self.protected_qty = 0.0
         self.ex.load_markets()
         if symbol not in self.ex.markets:
             raise BrokerError(f"symbol {symbol} not available on {self.ex.id}")
@@ -134,13 +142,14 @@ class LiveBroker:
     def balances(self, use_cache: bool = True) -> tuple[float, float]:
         now = time.monotonic()
         if use_cache and self._balance_cache is not None and (now - self._balance_cache_time) < self.balance_cache_ttl:
-            return self._balance_cache
+            base, quote = self._balance_cache
+            return base + self.protected_qty, quote
         bal = self.ex.fetch_balance()
         free = bal.get("free", {})
         result = (float(free.get(self.base_ccy) or 0), float(free.get(self.quote_ccy) or 0))
         self._balance_cache = result
         self._balance_cache_time = now
-        return result
+        return result[0] + self.protected_qty, result[1]
 
     def invalidate_balance_cache(self) -> None:
         """Force the next balances() call to re-fetch from the exchange."""
@@ -160,13 +169,17 @@ class LiveBroker:
         # Binance: ^[.A-Z:/a-z0-9_-]{1,36}$
         return f"bb{side[0]}{int(time.time() * 1000)}{secrets.token_hex(4)}"
 
-    def _submit(self, side: str, create) -> dict:
+    def new_client_id(self, kind: str) -> str:
+        """A fresh client order id, for callers that must persist it before submitting."""
+        return self._client_id(kind)
+
+    def _submit(self, side: str, create, client_order_id: str | None = None) -> dict:
         """Submit an order; on a network failure, look it up by client id.
 
         Returns the order dict. Raises BrokerError if the order is known NOT to exist,
         OrderStateUnknown if its fate cannot be determined.
         """
-        cid = self._client_id(side)
+        cid = client_order_id or self._client_id(side)
         try:
             return create({"newClientOrderId": cid})  # type: ignore[no-any-return]
         except DEFINITE_REJECTIONS as exc:
@@ -233,7 +246,15 @@ class LiveBroker:
             order = self.ex.fetch_order("", self.symbol, {"clientOrderId": client_order_id})
         except (ccxt.OrderNotFound, ccxt.NetworkError):
             return None
-        if order.get("status") in ("canceled", "expired", "rejected"):
+        return self.fill_from_state(order, side)
+
+    def fill_from_state(self, order: dict, side: str, include_cancelled: bool = False) -> Fill | None:
+        """Fill booked from an order as the exchange reports it (None when nothing filled).
+
+        ``include_cancelled``: also book what a cancelled/expired order filled before it
+        stopped (a protective stop can fill partly, then be cancelled by the bot).
+        """
+        if order.get("status") in ("canceled", "expired", "rejected") and not include_cancelled:
             return None
         filled = float(order.get("filled") or 0)
         if filled <= 0:
@@ -248,6 +269,108 @@ class LiveBroker:
             return None
         avg = float(order.get("average") or 0) or (quote / qty)
         return Fill(side, qty, avg, quote, str(order.get("id", "")))
+
+    # ---- protective stop resting on the exchange ------------------------------------
+    def _order_types(self) -> list[str]:
+        return list((self.market.get("info") or {}).get("orderTypes") or [])
+
+    def supports_protective_stop(self) -> bool:
+        types = self._order_types()
+        return "STOP_LOSS" in types or "STOP_LOSS_LIMIT" in types
+
+    def place_protective_stop(self, qty: float, trigger: float, client_order_id: str) -> float:
+        """Rest a sell stop for the position on the exchange; returns the trigger as placed.
+
+        STOP_LOSS (a market sell once triggered) where the symbol allows it, else
+        STOP_LOSS_LIMIT with the limit PROTECTIVE_LIMIT_OFFSET_PCT below the trigger.
+        The caller persists ``client_order_id`` first, so a crash right after submission
+        still leaves a stop the bot can find. The coins stay locked until it fills or is
+        cancelled. Raises BrokerError when it was not placed, OrderStateUnknown when that
+        cannot be told.
+        """
+        free_base = self.balances()[0] - self.protected_qty
+        if free_base < qty * 0.5:
+            raise BrokerError(f"wallet holds {free_base:.8f} {self.base_ccy}, position is {qty:.8f}")
+        try:
+            amount = float(self.ex.amount_to_precision(self.symbol, min(qty, free_base)))
+            stop_price = float(self.ex.price_to_precision(self.symbol, trigger))
+        except ccxt.InvalidOrder as exc:
+            raise BrokerError(f"protective stop not placeable: {exc}") from exc
+        if amount * stop_price < self.min_order_quote():
+            raise BrokerError(
+                f"{amount:.8f} {self.base_ccy} at {stop_price} is below the exchange minimum for a stop order"
+            )
+        types = self._order_types()
+        order_type: str = "STOP_LOSS"
+        limit: float | None = None
+        params: dict[str, object] = {"stopPrice": stop_price}
+        if "STOP_LOSS" not in types:
+            if "STOP_LOSS_LIMIT" not in types:
+                raise BrokerError(f"{self.symbol} allows neither STOP_LOSS nor STOP_LOSS_LIMIT orders")
+            order_type = "STOP_LOSS_LIMIT"
+            limit = float(self.ex.price_to_precision(self.symbol, stop_price * (1 - PROTECTIVE_LIMIT_OFFSET_PCT / 100)))
+            params["timeInForce"] = "GTC"
+
+        def create(extra: dict) -> dict:
+            return dict(self.ex.create_order(self.symbol, order_type, "sell", amount, limit, {**params, **extra}))
+
+        try:
+            self._submit("protect", create, client_order_id)
+        except OrderStateUnknown:
+            self.protected_qty = amount  # possibly resting: count the coins as locked until a lookup tells
+            raise
+        finally:
+            self.invalidate_balance_cache()
+        self.protected_qty = amount
+        log.info("LIVE PROTECTIVE STOP %s %s qty=%.8f trigger=%.8f", self.symbol, order_type, amount, stop_price)
+        return stop_price
+
+    def protective_stop_status(self, client_order_id: str) -> dict | None:
+        """The exchange's view of the stop (None when the exchange does not know it).
+
+        Also keeps ``protected_qty`` in step: coins are locked only while it is open.
+        """
+        try:
+            order: dict = self.ex.fetch_order(None, self.symbol, {"origClientOrderId": client_order_id})
+        except ccxt.OrderNotFound:
+            order = {}
+        if order.get("status") == "open":
+            remaining = order.get("remaining")
+            if remaining is None:
+                remaining = float(order.get("amount") or 0) - float(order.get("filled") or 0)
+            self.protected_qty = max(0.0, float(remaining))
+        else:
+            self.protected_qty = 0.0
+        self.invalidate_balance_cache()
+        return order or None
+
+    def cancel_protective_stop(self, client_order_id: str) -> dict | None:
+        """Cancel the stop and return its final state (None when the exchange does not know it).
+
+        A stop that already triggered cannot be cancelled: the returned state then shows
+        what it sold, and the caller must book that instead of selling again.
+        """
+        # OrderNotFound: already filled, cancelled or expired - the lookup below tells which
+        with contextlib.suppress(ccxt.OrderNotFound):
+            self.ex.cancel_order(None, self.symbol, {"origClientOrderId": client_order_id})
+        return self.protective_stop_status(client_order_id)
+
+    def protective_fill(self, order: dict) -> Fill | None:
+        """What the stop sold, net of fees in the quote currency (None when nothing).
+
+        An order lookup carries no fees, so they come from the order's trade list; if that
+        is unavailable the fill is booked gross rather than not at all.
+        """
+        fill = self.fill_from_state(order, "sell", include_cancelled=True)
+        if fill is None or not order.get("id"):
+            return fill
+        try:
+            trades = self.ex.fetch_my_trades(self.symbol, None, None, {"orderId": order["id"]})
+        except ccxt.BaseError as exc:
+            log.warning("fees of protective stop %s unavailable (%s): booking it gross", order["id"], exc)
+            return fill
+        fee = sum(self._fee(trade, self.quote_ccy) for trade in trades)
+        return Fill(fill.side, fill.qty, fill.price, fill.quote - fee, fill.order_id)
 
     # ---- orders -----------------------------------------------------------
     def buy_quote(self, quote_amount: float, price: float) -> Fill:
@@ -312,156 +435,3 @@ class LiveBroker:
         log.info("LIVE SELL %s qty=%.8f avg=%.8f received=%.4f", self.symbol, sold, avg, received)
         self.invalidate_balance_cache()
         return Fill("sell", sold, float(avg), received, str(order.get("id", "")))
-
-    # ---- server-side stop-loss / take-profit (OCO) ---------------------------------
-    def create_stop_loss_order(
-        self,
-        side: str,
-        quantity: float,
-        stop_price: float,
-        limit_price: float | None = None,
-    ) -> dict:
-        """Create a server-side stop-loss order.
-
-        Uses Binance STOP_LOSS (market) or STOP_LOSS_LIMIT order type.
-        When stop_price is reached, Binance automatically places the order.
-
-        Args:
-            side: "BUY" or "SELL"
-            quantity: quantity in base asset
-            stop_price: trigger price
-            limit_price: limit price for STOP_LOSS_LIMIT (None = market stop)
-
-        Returns the order dict from the exchange.
-        """
-        order_type = "STOP_LOSS_LIMIT" if limit_price else "STOP_LOSS"
-        price_precision = getattr(self.ex, "price_to_precision", None)
-        create_order_fn = getattr(self.ex, "create_order", None)
-        if create_order_fn is None:
-            raise BrokerError("exchange does not support server-side orders")
-        stop_price_str = price_precision(self.symbol, stop_price) if price_precision else str(stop_price)
-        params: dict = {
-            "symbol": self.symbol,
-            "side": side,
-            "type": order_type,
-            "quantity": self.ex.amount_to_precision(self.symbol, quantity),
-            "stopPrice": stop_price_str,
-        }
-        if limit_price is not None:
-            limit_price_str = price_precision(self.symbol, limit_price) if price_precision else str(limit_price)
-            params["price"] = limit_price_str
-            params["timeInForce"] = "GTC"
-
-        order = self._submit_server_side("stop-loss", lambda p: self.ex.create_order(**{**params, **p}))
-        log.info(
-            "LIVE STOP-LOSS %s side=%s qty=%.8f stop=%.8f limit=%s",
-            self.symbol,
-            side,
-            quantity,
-            stop_price,
-            limit_price,
-        )
-        return order
-
-    def create_take_profit_order(
-        self,
-        side: str,
-        quantity: float,
-        take_price: float,
-        limit_price: float | None = None,
-    ) -> dict:
-        """Create a server-side take-profit order.
-
-        Uses Binance TAKE_PROFIT (market) or TAKE_PROFIT_LIMIT order type.
-        When take_price is reached, Binance automatically places the order.
-
-        Args:
-            side: "BUY" or "SELL"
-            quantity: quantity in base asset
-            take_price: trigger price
-            limit_price: limit price for TAKE_PROFIT_LIMIT (None = market take-profit)
-
-        Returns the order dict from the exchange.
-        """
-        order_type = "TAKE_PROFIT_LIMIT" if limit_price else "TAKE_PROFIT"
-        price_precision = getattr(self.ex, "price_to_precision", None)
-        create_order_fn = getattr(self.ex, "create_order", None)
-        if create_order_fn is None:
-            raise BrokerError("exchange does not support server-side orders")
-        take_price_str = price_precision(self.symbol, take_price) if price_precision else str(take_price)
-        params: dict = {
-            "symbol": self.symbol,
-            "side": side,
-            "type": order_type,
-            "quantity": self.ex.amount_to_precision(self.symbol, quantity),
-            "stopPrice": take_price_str,
-        }
-        if limit_price is not None:
-            limit_price_str = price_precision(self.symbol, limit_price) if price_precision else str(limit_price)
-            params["price"] = limit_price_str
-            params["timeInForce"] = "GTC"
-
-        order = self._submit_server_side("take-profit", lambda p: self.ex.create_order(**{**params, **p}))
-        log.info(
-            "LIVE TAKE-PROFIT %s side=%s qty=%.8f take=%.8f limit=%s",
-            self.symbol,
-            side,
-            quantity,
-            take_price,
-            limit_price,
-        )
-        return order
-
-    def cancel_order(self, order_id: str) -> dict:
-        """Cancel an order by order id."""
-        try:
-            result = self.ex.cancel_order(self.symbol, order_id)
-            log.info("LIVE CANCEL ORDER %s order_id=%s", self.symbol, order_id)
-            return result  # type: ignore[no-any-return]
-        except ccxt.OrderNotFound:
-            log.warning("LIVE CANCEL ORDER %s order_id=%s not found", self.symbol, order_id)
-            raise
-        except ccxt.NetworkError as exc:
-            log.warning("LIVE CANCEL ORDER %s order_id=%s network error: %s", self.symbol, order_id, exc)
-            raise
-
-    def cancel_all_orders(self) -> list[dict]:
-        """Cancel all open orders for this symbol."""
-        try:
-            result = self.ex.cancel_all_orders(self.symbol)
-            log.info("LIVE CANCEL ALL ORDERS %s canceled=%d orders", self.symbol, len(result))
-            return result  # type: ignore[no-any-return]
-        except ccxt.NetworkError as exc:
-            log.warning("LIVE CANCEL ALL ORDERS %s network error: %s", self.symbol, exc)
-            raise
-
-    def _submit_server_side(self, side: str, create) -> dict:
-        """Submit a server-side order; on network failure, look it up by client order id."""
-        cid = self._client_id(side)
-        try:
-            return create({"newClientOrderId": cid})  # type: ignore[no-any-return]
-        except DEFINITE_REJECTIONS as exc:
-            if isinstance(exc, FATAL_ERRORS):
-                raise
-            raise BrokerError(f"{side} server-side order rejected: {exc}") from exc
-        except (ccxt.NetworkError, ccxt.ExchangeError) as exc:
-            log.warning("%s server-side order %s submission failed (%s); looking it up", side, cid, exc)
-            for attempt in range(self.lookup_attempts):
-                time.sleep(self.lookup_delay * (attempt + 1))
-                try:
-                    order = self.ex.fetch_order("", self.symbol, {"clientOrderId": cid})
-                    log.warning(
-                        "%s server-side order %s was placed despite error (status=%s)",
-                        side,
-                        cid,
-                        order.get("status"),
-                    )
-                    return order  # type: ignore[no-any-return]
-                except ccxt.OrderNotFound:
-                    raise BrokerError(f"{side} server-side order not placed: {exc}") from exc
-                except ccxt.NetworkError:
-                    continue
-            raise OrderStateUnknown(
-                f"{side} server-side order {cid} submitted but state unknown after {self.lookup_attempts} lookups",
-                client_order_id=cid,
-            ) from exc

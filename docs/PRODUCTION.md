@@ -9,6 +9,8 @@
 | ตรวจ | คำสั่ง | เกณฑ์ผ่าน |
 |---|---|---|
 | Lint | `make lint` | `All checks passed!` |
+| Format | `make format-check` | `… files already formatted` |
+| Types | `make typecheck` | `Success: no issues found` |
 | เอกสาร | `make docs-check` | `0 broken link(s)` |
 | ความลับ | `make secrets-check` | `0 problem(s)` (ตรวจทั้งไฟล์ปัจจุบันและ git history) |
 | ทดสอบ | `make test` | ทุก test ผ่าน (ไม่มี test ใดแตะ network) |
@@ -22,6 +24,7 @@
 
 - [ ] `make ci` ผ่านบน commit ที่จะรันจริง (record commit hash ไว้)
 - [ ] Backtest หลายช่วง (ขาขึ้น/ขาลง/sideways) หลายเหรียญ ผลดีกว่า buy & hold หลังปรับความเสี่ยง และ profit factor > 1
+- [ ] กลยุทธ์/พารามิเตอร์ที่จะใช้ผ่าน research gates + FDR + holdout (เก็บ `run_id` และ ledger id ไว้คู่กับ commit hash) — [RESEARCH.md](RESEARCH.md)
 - [ ] Paper ≥ 1–2 สัปดาห์ และ testnet ≥ 1 สัปดาห์ ไม่มี `WARNING`/`ERROR` ที่อธิบายไม่ได้ (`make errors`)
 - [ ] ประตูเงินจริงครบ 4 ชั้น: `testnet: false` + key จริง + `--real-money` + `BOT_CONFIRM_REAL_MONEY=YES_I_ACCEPT_THE_RISK`
 - [ ] ใช้ **sub-account** ที่โอนเข้าเฉพาะเงินที่เสียได้, key ปิด Withdrawals/Futures, ผูก IP whitelist
@@ -33,11 +36,12 @@
 
 ## 3. Deployment
 
+**systemd (แนะนำสำหรับ 24/7 บน Linux/WSL2):** `make service-install MODE=live` → `make service-status MODE=live` → `make health MODE=live` ([OPERATIONS.md](OPERATIONS.md#systemd))
 **tmux (เครื่อง/VPS ส่วนตัว):** `make start MODE=live` → `make health MODE=live` → `make logs MODE=live`
 **Docker:** `mkdir -p data` ก่อน → `make up MODE=live` → `make dps` (healthcheck ทุก 60s, `restart: unless-stopped`)
 
 ข้อควรระวัง:
-- `make start` / `make up` **ไม่รองรับเงินจริง** (ตั้งใจ) — เงินจริงต้อง `make live-real CONFIRM=YES_I_ACCEPT_THE_RISK` ใน foreground เท่านั้น
+- `make start` / `make up` / `make service-install` **ไม่รองรับเงินจริง** (ตั้งใจ) — เงินจริงต้อง `make live-real CONFIRM=YES_I_ACCEPT_THE_RISK` ใน foreground เท่านั้น
 - หนึ่งคู่เทรดต่อหนึ่งโปรเซส ถ้าต้องการหลายเหรียญใช้ config + `db_path` แยก (ดู [CONFIGURATION.md](CONFIGURATION.md))
 - ติดตั้ง `adjustForTimeDifference` ไว้แล้ว แต่ถ้าเจอ `-1021` ให้แก้นาฬิกา (ดู [TROUBLESHOOTING.md](TROUBLESHOOTING.md))
 
@@ -53,7 +57,7 @@
 
 Dashboard ตัดสินสถานะจาก heartbeat: `online` ถ้าอายุ < `max(3 × poll_seconds, 90)` วินาที มิฉะนั้น `stale`
 
-ข้อจำกัดที่ต้องยอมรับ: **stop ทำงานฝั่งบอท** ถ้าโปรเซส/เครื่อง/เน็ตดับ stop ไม่ทำงาน — Docker `restart: unless-stopped` + Telegram คือแนวป้องกันหลัก อย่าถือว่ามี stop บน Binance
+ข้อจำกัดที่ต้องยอมรับ: **stop ทำงานฝั่งบอท** ถ้าโปรเซส/เครื่อง/เน็ตดับ stop ไม่ทำงาน — Docker `restart: unless-stopped` + Telegram คือแนวป้องกันหลัก อย่าถือว่ามี stop บน Binance เว้นแต่เปิด `exchange.protective_stop` และผ่าน checklist บน Spot Testnet แล้ว ([OPERATIONS.md](OPERATIONS.md#protective-stop))
 
 ## 5. Backup / Restore
 

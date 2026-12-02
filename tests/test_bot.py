@@ -174,6 +174,38 @@ def test_backtest_too_short():
         run_backtest(synthetic(30), EmaCross(), RiskConfig())
 
 
+def _reference_backtest(df, strategy, risk_cfg):
+    """The original label-indexed loop of run_backtest, kept to pin the fast loop to it."""
+    signals = strategy.signals(df)
+    engine = Engine("BTC/USDT", PaperBroker(1000.0, 0.1, 0.05), RiskManager(risk_cfg), Store(), mode="backtest")
+    equity, pending = [], HOLD
+    for idx, bar in zip(df.index, df.itertuples(index=False), strict=True):
+        ts = pd.Timestamp(idx).strftime("%Y-%m-%d %H:%M")
+        engine.on_signal(ts, pending, bar.open, mark_price=bar.close)
+        engine.on_price(ts, bar.low, bar.high, open_=bar.open)
+        pending = int(signals.loc[idx])
+        equity.append(engine.equity(bar.close))
+    return equity, engine.store.trades()
+
+
+@pytest.mark.parametrize(
+    "strategy,risk",
+    [
+        (EmaCross(), RiskConfig()),
+        (RsiReversion(), RiskConfig(take_profit_pct=None, trailing_stop_pct=1.5, max_drawdown_halt_pct=10)),
+    ],
+)
+def test_fast_backtest_loop_matches_reference_loop(strategy, risk):
+    df = synthetic(2500, seed=11)
+    res = run_backtest(df, strategy, risk)
+    ref_equity, ref_trades = _reference_backtest(df, strategy, risk)
+    assert res.equity.tolist() == ref_equity
+    assert [{k: t[k] for k in ("ts", "side", "qty", "price", "reason")} for t in res.trades] == [
+        {k: t[k] for k in ("ts", "side", "qty", "price", "reason")} for t in ref_trades
+    ]
+    assert res.trades, "the comparison must cover real trades"
+
+
 def test_drop_open_candle():
     df = synthetic(5)
     last_ms = df.index[-1].value // 1_000_000

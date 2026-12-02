@@ -4,6 +4,7 @@ import sqlite3
 import textwrap
 
 import ccxt
+import numpy as np
 import pytest
 
 import run
@@ -482,3 +483,146 @@ def test_should_retry_transient_max_attempts():
     assert should_retry(ccxt.NetworkError("timeout"), 1)[0] is True
     assert should_retry(ccxt.NetworkError("timeout"), 2)[0] is True
     assert should_retry(ccxt.NetworkError("timeout"), 3)[0] is False
+
+
+# ---- live entries must not depend on exchange-side orders the engine cannot manage ----
+
+
+class CcxtSignatureExchange(FakeExchange):
+    """FakeExchange plus ccxt's generic order entry points, with ccxt's real signatures.
+
+    Records every generic call so a test can assert that the engine never leaves
+    exchange-side orders behind that it does not track.
+    """
+
+    def __init__(self, df):
+        super().__init__(df)
+        self.generic_calls: list[tuple] = []
+
+    def create_order(self, symbol, type, side, amount, price=None, params=None):
+        self.generic_calls.append(("create_order", symbol, type, side, amount, price, dict(params or {})))
+        return {"id": f"g{len(self.generic_calls)}", "status": "open", "clientOrderId": (params or {}).get("x")}
+
+    def cancel_order(self, id, symbol=None, params=None):
+        self.generic_calls.append(("cancel_order", id, symbol, dict(params or {})))
+        return {"id": id, "status": "canceled"}
+
+
+def test_live_entry_books_the_buy_and_leaves_no_unmanaged_orders():
+    # Regression: 889271e called ex.create_order(**{"quantity": ...}) after every market
+    # buy, which ccxt rejects with TypeError -> the buy was never logged and the loop
+    # reported an "unexpected error" on every entry.
+    ex = CcxtSignatureExchange(synthetic(600))
+    e = live_engine(ex)
+    e.on_signal("2025-01-01 00:00", BUY, ex.fetch_ticker("BTC/USDT")["last"])
+    assert e.position is not None
+    assert [t["side"] for t in e.store.trades()] == ["buy"]
+    assert any(m.startswith("[live-test] BUY") for m in e.notifier.msgs)
+    assert ex.generic_calls == [], "no exchange-side orders that would lock the position's coins"
+
+
+POSITION_STATE = {
+    "qty": 0.01,
+    "entry_price": 100.0,
+    "cost_quote": 1.0,
+    "stop": 98.0,
+    "take": None,
+    "peak": 100.0,
+    "opened_at": "2025-01-01 00:00",
+    "pending_order_id": None,
+}
+
+
+def test_position_state_written_by_889271e_still_loads():
+    store = Store()
+    store.put("position", {**POSITION_STATE, "stop_order_id": None, "take_order_id": None})
+    e = Engine("BTC/USDT", PaperBroker(), RiskManager(RiskConfig()), store, RecordingNotifier(), mode="t")
+    e.load()
+    assert e.position is not None and e.position.stop == pytest.approx(98.0)
+    assert e.risk.state.halted_reason is None
+
+
+def test_position_state_with_unmanaged_order_reference_halts_entries():
+    # A stored reference to an exchange-side order this version does not manage means
+    # coins may be locked by that order: fail closed and ask a human to reconcile.
+    store = Store()
+    store.put("position", {**POSITION_STATE, "stop_order_id": "123456"})
+    e = Engine("BTC/USDT", PaperBroker(), RiskManager(RiskConfig()), store, RecordingNotifier(), mode="t")
+    e.load()
+    assert e.position is not None, "the position (and its bot-side stop) must stay managed"
+    assert "stop_order_id" in (e.risk.state.halted_reason or "")
+    assert any("HALTED" in m for m in e.notifier.msgs)
+    assert store.get("risk")["halted_reason"], "the halt must be persisted"
+
+
+def test_restore_time_halt_is_persisted_immediately():
+    # Regression: Engine._halt() saved without marking state dirty, so a halt raised
+    # outside on_signal (e.g. during restore) was only written at the next new bar and
+    # was lost if the process died before that.
+    ex = FakeExchange(synthetic(600))
+    ex.base = 0.5  # coins in the wallet with no tracked position
+    store = Store()
+    r = Runner(AppConfig(), "live", exchange=ex, broker=fast_broker(ex), store=store, notifier=RecordingNotifier())
+    r.restore()
+    assert "untracked" in (r.engine.risk.state.halted_reason or "")
+    assert "untracked" in (store.get("risk") or {}).get("halted_reason", "")
+
+
+# ---- ATR trailing stop -------------------------------------------------------------------
+
+
+def atr_risk(**overrides):
+    params = {
+        "take_profit_pct": None,
+        "trailing_stop_type": "atr",
+        "trailing_stop_atr_multiplier": 1.5,
+        "trailing_stop_atr_period": 14,
+        "cooldown_bars": 0,
+    }
+    params.update(overrides)
+    return RiskConfig(**params)
+
+
+def test_atr_trailing_stop_trails_in_backtest():
+    # Regression: Engine.on_price never passed an ATR value to update_trailing, so
+    # trailing_stop_type: atr was accepted by the config but the stop never moved.
+    from bot.backtest import run_backtest
+    from bot.strategies import EmaCross
+
+    res = run_backtest(synthetic(3000), EmaCross(), atr_risk())
+    assert res.stats["exit_reasons"].get("trailing_stop", 0) > 0
+
+
+def test_atr_for_bar_i_uses_only_earlier_bars():
+    from bot.backtest import trailing_atr
+    from bot.indicators import atr
+
+    df = synthetic(400)
+    values = trailing_atr(df, atr_risk())
+    assert values is not None and np.isnan(values[0])
+    for i in (30, 150, 399):
+        prefix = df.iloc[:i]  # bars strictly before bar i
+        assert values[i] == pytest.approx(atr(prefix["high"], prefix["low"], prefix["close"], 14).iloc[-1])
+    assert trailing_atr(df, RiskConfig()) is None, "no ATR work unless the trailing stop needs it"
+
+
+def test_runner_feeds_the_last_closed_bar_atr_to_the_engine():
+    from bot.indicators import atr
+
+    ex = FakeExchange(synthetic(600))
+    cfg = AppConfig(risk=atr_risk())
+    r = Runner(cfg, "paper", exchange=ex, store=Store(), notifier=NullNotifier())
+    seen: list = []
+    original = r.engine.on_price
+
+    def spy(ts, low, high, open_=None, atr=None):
+        seen.append(atr)
+        return original(ts, low, high, open_=open_, atr=atr)
+
+    r.engine.on_price = spy
+    r.restore()
+    r.step()
+    closed = r._candle_df
+    assert closed is not None and len(closed) >= 3 * 14
+    expected = atr(closed["high"], closed["low"], closed["close"], 14).iloc[-1]
+    assert seen and seen[-1] == pytest.approx(expected)

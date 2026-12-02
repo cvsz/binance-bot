@@ -20,7 +20,7 @@ SYMBOL_RE = re.compile(r"^[A-Z0-9]+/[A-Z0-9]+$")
 # because each strategy validates its own parameter names.
 TOP_KEYS = {"symbol", "timeframe", "exchange", "strategy", "risk", "paper", "loop", "db_path"}
 SECTION_KEYS = {
-    "exchange": {"name", "testnet"},
+    "exchange": {"name", "testnet", "protective_stop", "protective_stop_buffer_pct"},
     "strategy": {"name", "params"},
     "paper": {"starting_quote", "fee_pct", "slippage_pct"},
     "loop": {"poll_seconds"},
@@ -34,6 +34,8 @@ class AppConfig:
     timeframe: str = "15m"
     exchange_name: str = DEFAULT_VENUE
     testnet: bool = True
+    protective_stop: bool = False  # live only: sell stop on the exchange below the bot's stop
+    protective_stop_buffer_pct: float = 0.5  # how far below the bot's stop it triggers
     strategy: str = "ema_cross"
     strategy_params: dict = field(default_factory=dict)
     risk: RiskConfig = field(default_factory=RiskConfig)
@@ -50,6 +52,10 @@ class AppConfig:
                 f"exchange.name={venue.id} has no testnet: set exchange.testnet: false "
                 f"(this venue trades REAL MONEY only)"
             )
+        if not 0 <= self.protective_stop_buffer_pct < 10:
+            raise ValueError("exchange.protective_stop_buffer_pct must be in [0, 10)")
+        if self.protective_stop and venue.custom:
+            raise ValueError(f"exchange.protective_stop is not supported on {venue.id}: turn it off")
         if not SYMBOL_RE.match(self.symbol):
             raise ValueError(f"symbol must look like BASE/QUOTE (e.g. BTC/USDT), got {self.symbol!r}")
         if not TIMEFRAME_RE.match(self.timeframe):
@@ -104,6 +110,8 @@ def load_config(path: str | Path) -> AppConfig:
         timeframe=str(raw.get("timeframe", "15m")),
         exchange_name=str(ex.get("name", DEFAULT_VENUE)).lower(),
         testnet=_bool(ex, "testnet", True),
+        protective_stop=_bool(ex, "protective_stop", False),
+        protective_stop_buffer_pct=float(ex.get("protective_stop_buffer_pct", 0.5)),
         strategy=strat.get("name", "ema_cross"),
         strategy_params=strat.get("params") or {},
         risk=RiskConfig.from_dict(_section(raw, "risk")),

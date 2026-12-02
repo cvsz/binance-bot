@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import signal
 import time
 from datetime import UTC, datetime
@@ -14,6 +15,7 @@ from .broker import LiveBroker, PaperBroker
 from .config import AppConfig, api_keys, check_live_allowed, db_path_for
 from .data import drop_open_candle, fetch_recent, to_frame
 from .engine import Engine
+from .indicators import atr as atr_indicator
 from .errors import FATAL_ERRORS, ErrorCategory, classify_error, retry_after
 from .limits import MAX_BACKOFF_SECONDS
 from .notify import Notifier
@@ -21,10 +23,12 @@ from .risk import RiskManager
 from .store import Store
 from .strategies import build_strategy
 from .venues import get_venue
+from .watchdog import SystemdNotifier
 
 log = logging.getLogger(__name__)
 
 MAX_BACKOFF = MAX_BACKOFF_SECONDS
+NOTIFY_FLUSH_SECONDS = 10.0  # how long shutdown waits for the last alerts to be delivered
 # FATAL_ERRORS is imported from bot.errors; auth-type errors stop the bot instead
 # of hammering the API (kept as a module attribute for existing callers/tests).
 
@@ -59,13 +63,16 @@ class Runner:
         store: Store | None = None,
         notifier=None,
         real_money: bool = False,
+        systemd: SystemdNotifier | None = None,
     ):
         if mode not in ("paper", "live"):
             raise ValueError(f"mode must be 'paper' or 'live', got {mode!r}")
         self.cfg, self.mode, self.real_money = cfg, mode, real_money
         self.ex = exchange or make_exchange(cfg, authenticated=(mode == "live"))
         self.strategy = build_strategy(cfg.strategy, cfg.strategy_params)
+        self._owns_store = store is None  # a store we opened holds the DB lock: release it on exit
         self.store = store or Store(db_path_for(cfg, mode))
+        self.systemd = systemd or SystemdNotifier()
         if broker is None:
             broker = (
                 LiveBroker(self.ex, cfg.symbol)
@@ -80,6 +87,9 @@ class Runner:
             self.store,
             notifier or Notifier(),
             mode=mode + ("-testnet" if mode == "live" and cfg.testnet else ""),
+            protective_stop_buffer_pct=cfg.protective_stop_buffer_pct
+            if mode == "live" and cfg.protective_stop
+            else None,
         )
         self._stop = False
         self.exit_code = 0
@@ -87,12 +97,24 @@ class Runner:
         # warmup+100 candles every poll; only new closed candles are fetched incrementally.
         self._candle_df: pd.DataFrame | None = None
         self._candle_buffer = 10  # extra closed candles beyond warmup for indicator headroom
+        # an ATR trailing stop needs ~3 periods of history for Wilder's smoothing to settle
+        self._atr_period = int(cfg.risk.trailing_stop_atr_period) if cfg.risk.trailing_stop_type == "atr" else 0
+        self._history = max(self.strategy.warmup, 3 * self._atr_period)
 
     # ---- startup ---------------------------------------------------------
     def restore(self) -> None:
         self.engine.load()  # also restores paper balances
         if not self.broker.live:
             return
+        now = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d %H:%M")
+        if self.engine.protective_buffer is not None and not self.broker.supports_protective_stop():
+            self.engine.protective_buffer = None
+            self.engine._halt(
+                f"exchange.protective_stop is on but {self.cfg.symbol} allows neither STOP_LOSS nor "
+                f"STOP_LOSS_LIMIT orders on {self.ex.id} - set it to false, then resume"
+            )
+        # before the wallet check: a stop resting on the exchange locks the position's coins
+        self.engine.reconcile_protective(now)
         base, _ = self.broker.balances()
         if self.engine.position:
             if base < self.engine.position.qty * 0.5:
@@ -150,7 +172,7 @@ class Runner:
         computation. Indicators are causal so the last-bar signal is identical
         whether computed from the full history or this rolling window.
         """
-        warmup = self.strategy.warmup
+        warmup = self._history
         keep = warmup + self._candle_buffer
         tf_ms = self.ex.parse_timeframe(self.cfg.timeframe) * 1000
         now_ms = self.ex.milliseconds()
@@ -215,6 +237,7 @@ class Runner:
         max_age = max(3 * self.cfg.poll_seconds, 90)
         stale = price_age is not None and price_age > max_age
         now = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d %H:%M")
+        self.engine.sync_protective(now)  # first: a stop that filled since the last tick changes the balances
         self.engine.apply_resume_request(price)
         bar_key = df.index[-1].isoformat()
         last = self.store.get("last_bar")
@@ -236,7 +259,7 @@ class Runner:
             self.store.put("last_bar", bar_key)
             new_bar = True
         # live has a single last price: no bar open, so stops keep their real reason
-        self.engine.on_price(now, price, price, open_=None)
+        self.engine.on_price(now, price, price, open_=None, atr=self._closed_bar_atr(df))
         self.engine.save(force=new_bar)
         base, quote = self.broker.balances()
         equity = base * price + quote
@@ -266,26 +289,43 @@ class Runner:
             },
         )
 
+    def _closed_bar_atr(self, df: pd.DataFrame) -> float | None:
+        """ATR of the last closed candle for an ATR trailing stop (None when not used/ready)."""
+        if not self._atr_period or len(df) < self._atr_period:
+            return None
+        value = float(atr_indicator(df["high"], df["low"], df["close"], self._atr_period).iloc[-1])
+        return value if math.isfinite(value) else None
+
     def run(self) -> int:
-        if self.mode == "live":
-            check_live_allowed(self.cfg, self.real_money)  # defense in depth: CLI checks too
-        signal.signal(signal.SIGINT, self._handle_stop)
-        signal.signal(signal.SIGTERM, self._handle_stop)
-        self.restore()
-        self.engine.notifier.send(
-            f"[{self.engine.mode}] bot started {self.cfg.symbol} {self.cfg.timeframe} strategy={self.cfg.strategy}"
-        )
-        backoff: float = float(self.cfg.poll_seconds)
-        while not self._stop:
-            backoff = self.tick(backoff)
-            if self._stop:
-                break
-            self._sleep(backoff)
-        self.engine.save()
-        self.engine.notifier.send(
-            f"[{self.engine.mode}] bot stopped" + (f" (exit code {self.exit_code})" if self.exit_code else "")
-        )
-        return self.exit_code
+        try:
+            if self.mode == "live":
+                check_live_allowed(self.cfg, self.real_money)  # defense in depth: CLI checks too
+            signal.signal(signal.SIGINT, self._handle_stop)
+            signal.signal(signal.SIGTERM, self._handle_stop)
+            self.restore()
+            self.engine.notifier.send(
+                f"[{self.engine.mode}] bot started {self.cfg.symbol} {self.cfg.timeframe} strategy={self.cfg.strategy}"
+            )
+            self.systemd.ready(f"{self.engine.mode} {self.cfg.symbol} {self.cfg.timeframe}")
+            backoff: float = float(self.cfg.poll_seconds)
+            while not self._stop:
+                backoff = self.tick(backoff)
+                self.systemd.ping()
+                if self._stop:
+                    break
+                self._sleep(backoff)
+            self.engine.save()
+            self.engine.notifier.send(
+                f"[{self.engine.mode}] bot stopped" + (f" (exit code {self.exit_code})" if self.exit_code else "")
+            )
+            return self.exit_code
+        finally:
+            self.systemd.stopping()
+            flush = getattr(self.engine.notifier, "flush", None)
+            if callable(flush) and not flush(NOTIFY_FLUSH_SECONDS):
+                log.warning("some notifications were still being sent at shutdown")
+            if self._owns_store:
+                self.store.close()
 
     def tick(self, backoff: float) -> float:
         """One guarded step. Returns the delay before the next one."""
@@ -294,10 +334,15 @@ class Runner:
             return self.cfg.poll_seconds
         except FATAL_ERRORS as exc:
             log.critical("fatal exchange error, stopping: %s", exc)
-            self.engine.notifier.send(
-                f"[{self.engine.mode}] ⛔ STOPPED - fatal error: {exc}"
-                + (" (open position is NOT protected!)" if self.engine.position else "")
-            )
+            pos = self.engine.position
+            note = ""
+            if pos is not None:
+                note = (
+                    " (open position: only the stop resting on the exchange protects it)"
+                    if pos.protective_order_id
+                    else " (open position is NOT protected!)"
+                )
+            self.engine.notifier.send(f"[{self.engine.mode}] ⛔ STOPPED - fatal error: {exc}{note}")
             self.exit_code = 3
             self._stop = True
         except ccxt.NetworkError as exc:
@@ -322,6 +367,7 @@ class Runner:
     def _sleep(self, seconds: float) -> None:
         end = time.time() + seconds
         while not self._stop and time.time() < end:
+            self.systemd.ping()  # an idle loop is a live loop; only a stuck step() misses pings
             time.sleep(0.5)
 
     def _handle_stop(self, *_):

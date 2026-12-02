@@ -5,6 +5,12 @@
 ## [Unreleased] — branch `audit/hardening`
 
 ### Added
+- **Stop สำรองบน exchange** (`exchange.protective_stop`, `exchange.protective_stop_buffer_pct`; **live เท่านั้น, ปิดเป็นค่าเริ่มต้น**): หลังซื้อวาง `STOP_LOSS` (หรือ `STOP_LOSS_LIMIT`) ค้างไว้บน Binance ใต้ stop ของบอท ให้ไม้มี stop ขณะบอทดับ — ยกเลิกก่อนบอทขายเอง, บันทึก fill ที่ stop ขายให้ (`exchange_stop`, ไม่ขายซ้ำ, ค่าธรรมเนียมจาก trade list), ย้ายตาม trailing, วางใหม่ถ้าถูกยกเลิกนอกบอท, เหรียญที่ถูก lock ไม่ถูกมองว่าหายตอนรีสตาร์ท, client id บันทึกก่อนส่ง (crash กลางการส่งไม่ทำให้หลงสถานะ), ข้อความ `STOPPED - fatal error` บอกว่าไม้ยังมี stop บน Binance หรือไม่; 24 tests รวม request shape กับ `ccxt.binance` จริงแบบ offline — **ต้องผ่าน checklist บน Spot Testnet ก่อนใช้เงินจริง** ([OPERATIONS.md](docs/OPERATIONS.md#protective-stop), [RISK.md](docs/RISK.md#protective-stop))
+- **รัน 24/7 ด้วย systemd** (`deploy/systemd/binance-bot@.service`, `make service-install|service-status|service-logs|service-stop|service-uninstall`): `Type=notify` + `WatchdogSec=300` (บอทส่ง READY/WATCHDOG/STOPPING ผ่าน `bot/watchdog.py`, ลูปที่ค้างถูก restart), restart ทุก 30 วินาทีไม่จำกัด, ไม่ restart เมื่อ exit 2/3, ไม่มีทางใช้เงินจริง; เอกสาร WSL2 (systemd, `instanceIdleTimeout`, เริ่มหลังบูต) ใน [OPERATIONS.md](docs/OPERATIONS.md#systemd)
+- `research gates --notify` / `make research NOTIFY=1`: ส่งสรุปผลการวิจัยทาง Telegram (morning brief)
+- **Research gates** (`run.py research`, `make research`, [docs/RESEARCH.md](docs/RESEARCH.md)): ตรวจว่ากลยุทธ์มี edge จริงก่อนใช้เงิน — (1) optimize grid บน train window แรกด้วยกฎ plateau (maximin ของเพื่อนบ้านใน grid), (2) in-sample Monte Carlo permutation test, (3) walk-forward, (4) walk-forward permutation test; ทุก backtest วิ่งผ่าน `Engine` ตัวเดียวกับ live พร้อมค่าธรรมเนียม/slippage; bar permutation แบบ vectorized (`bot/permutation.py`); กระจายหลาย process โดยผลไม่ขึ้นกับจำนวน worker; รายงาน `summary.md`/`report.json`/CSV ต่อการรัน
+- **Research ledger + FDR** (`bot/ledger.py`, `data/research.db`, `make research-fdr`): บันทึกทุกการทดสอบรวมที่ไม่ผ่าน แล้วใช้ Benjamini–Hochberg แก้ multiple testing ข้ามทุกไอเดียที่เคยลอง
+- **Locked holdout** (`--holdout-from`, `make research-holdout`): ตัดช่วงท้ายออกจากทุก gate และเปิดดูได้ครั้งเดียวต่อกลยุทธ์/เหรียญ/timeframe (ครั้งถัดไปต้อง `--force` และถูกบันทึก)
 - **Binance TH adapter** (`bot/th_exchange.py`): signing HMAC + `/api/v1` + order/balance/klines ผ่าน `LiveBroker` ได้เลย; `exchange.name: binanceth` ใช้ได้จริง (**เงินจริงเท่านั้น** ไม่มี testnet, `testnet: true` ถูกปฏิเสธ) พร้อม 8 offline tests + integration test
 - `api_keys()` รองรับ alias ชื่อตัวแปร `BINANCE_TH_*` / `BINANCE_US_*` ที่ใช้ใน `.env` ของคุณ ( venue ยังเลือก host เดิม; ประตูเงินจริงไม่เปลี่ยน ) และ `make doctor` โชว์ชื่อทั้ง 2 แบบ
 - `make public-data`: โหลด klines จาก Binance Data Collection พร้อมตรวจ SHA-256, แปลง µs→ms และเขียน CSV ให้ `make backtest CSV=…` ใช้ได้เลย (ไม่แตะ Engine/backtest)
@@ -17,7 +23,21 @@
 - Docker healthcheck, log rotation, `.dockerignore`, `constraints.txt` (เวอร์ชันที่ผ่านเทส), `pyproject.toml` (pytest + ruff)
 - Regression tests 68 รายการ (รวม 94) — ครอบ fill reconciliation, stop reason, trailing, resume, config, dashboard, kill switch, atomic save
 
+### Changed
+- **backtest เร็วขึ้น ~5 เท่า** (35,000 แท่ง: 0.52 → 0.11 วินาทีบนเครื่องทดสอบ) — loop ใช้ array และ timestamp ที่ format ไว้ล่วงหน้าแทนการ lookup ด้วย label ทีละแท่ง; Engine ได้ค่าชุดเดิมทุกแท่ง (test `test_fast_backtest_loop_matches_reference_loop` เทียบ equity/trades กับ loop เดิมแบบตรงทุกค่า) — จำเป็นสำหรับ research gates ที่รัน backtest หลายพันครั้ง
+
+### Removed
+- **โค้ด server-side stop-loss/take-profit (OCO) จาก 889271e (PR #6)** — ไม่เคยวางออเดอร์ได้จริง: `LiveBroker.create_stop_loss_order()` เรียก `ccxt.create_order(**{"quantity": …, "stopPrice": …})` ซึ่ง ccxt ไม่รับ → `TypeError` หลัง market buy ทุกครั้ง ทำให้แถว `buy` ไม่ถูกบันทึกและได้ alert "unexpected error" ทุกครั้งที่เข้าไม้ และมีบั๊กแฝง (`cancel_order(symbol, id)` สลับ argument → `BadSymbol` ทำให้บอทหยุด, `fetch_order("", …, {"id": …})` ผิด API, ไม่จัดการเหรียญที่ stop ฝั่ง exchange lock ไว้ ซึ่งจะทำให้การขายของบอทกลายเป็น `missing`) — position ยังได้รับการป้องกันด้วย stop ฝั่งบอทเหมือนเดิม ([RISK.md](docs/RISK.md#bot-side-stops)); แนวทางที่ถูกต้องอยู่ใน [DEVELOPMENT.md](docs/DEVELOPMENT.md) หัวข้อจุดที่ควรพัฒนาต่อ
+
 ### Fixed
+- **`trailing_stop_type: atr` ไม่เคย trail** — config รับค่าได้ แต่ `Engine.on_price()` ไม่เคยส่งค่า ATR ให้ `update_trailing()` stop จึงไม่ขยับเลย → backtest และ live ส่ง ATR ของแท่งที่ปิดแล้วล่าสุด (ไม่มี look-ahead) และ live ดึงประวัติอย่างน้อย 3 × คาบของ ATR (regression tests)
+- **Docker: บอทเริ่มไม่ได้อีกเลยหลัง container ถูกสร้างใหม่** — `Runner` ไม่เคยปลด lock ของ DB และ lock จำ hostname ซึ่งเปลี่ยนทุกครั้งที่ container ถูกสร้างใหม่ (`make up` หลัง rebuild) → `LockError` วนไม่จบ → ปลด lock ตอนจบ, ตั้ง `hostname` คงที่ใน compose และ lock จาก **รอบบูตก่อน** ถือว่าค้าง (กัน PID ถูกใช้ซ้ำหลังรีบูตทำให้เริ่มไม่ได้)
+- **ข้อความ Telegram สุดท้ายก่อนปิดมักหาย** (`⛔ STOPPED - fatal error`, `bot stopped`) — ส่งบน daemon thread ที่ตายพร้อมโปรเซส → `Notifier.flush()` รอส่งให้เสร็จสูงสุด 10 วินาที
+- บอทตัวที่สองบน DB เดียวกันจบด้วย traceback → ข้อความ `database in use by another bot instance` และ exit 2 (supervisor ไม่ restart วน)
+- **`make public-data` เขียนข้อมูลเกินช่วงที่ขอ** — เดือนที่จบแล้วถูกโหลดเป็น monthly archive ทั้งเดือน และเขียนทุกแถวลง CSV (ขอ `START=2025-01-20` ได้ข้อมูลตั้งแต่ 2025-01-01) → ตัดเหลือ [START 00:00 UTC, END+1 วัน) ก่อนเขียน (regression test) — สำคัญกับ walk-forward/holdout ที่อ้างช่วงวันที่
+- **CI บน `main` ไม่เคยผ่าน** (run 45842563186 ล้มที่ mypy: `No module named mypy` และ docs/secrets/pytest ถูกข้าม) → เพิ่ม mypy ใน `requirements-dev.txt`, ล็อก mypy/ruff ใน `constraints.txt`, แก้ type error ใน `bot/backtest.py`, `make ci` รัน `format-check` + `typecheck` ชุดเดียวกับ GitHub Actions และ workflow ใช้ `permissions: contents: read`
+- **halt ที่เกิดนอก `on_signal` (เช่นตอน restore) ไม่ถูกบันทึกทันที** — `Engine._halt()` เซฟโดยไม่ mark dirty จึงรอถึงแท่งใหม่ และหายถ้าโปรเซสตายก่อน → mark dirty ก่อนเซฟ (regression test)
+- **ความเข้ากันได้ของสถานะหลังถอด OCO**: position ที่บันทึกโดย 889271e มี field `stop_order_id`/`take_order_id` → `Position.from_state()` ข้าม field ที่ไม่รู้จักซึ่งเป็น `null` (โหลดได้ตามปกติ); ถ้ามีค่า (order ฝั่ง exchange ที่เวอร์ชันนี้ไม่ได้จัดการ และอาจ lock เหรียญไว้) จะ halt การเปิดไม้ใหม่ให้คนตรวจ open orders ก่อน `resume`
 - **ออเดอร์ที่ fill แล้วหายเมื่อเน็ตหลุดหลังส่งคำสั่ง** → ค้นหาด้วย client order id; ถ้ายืนยันไม่ได้ halt + แจ้งเตือน
 - **ยืนยัน fill เร็วเกินไปจาก partial fill** → `_settle` รอจนส่วนต่าง balance ตรงกับจำนวนที่ออเดอร์รายงาน
 - **live stop ถูกบันทึกเป็น `stop_gap` ทุกครั้ง** → ส่ง `open_=None` จาก runner ให้เหตุผลเป็น `stop_loss`/`trailing_stop` ตามความจริง

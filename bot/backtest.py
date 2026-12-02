@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import cast
 
+import numpy as np
 import pandas as pd
 
 from .broker import PaperBroker
 from .engine import Engine
+from .indicators import atr as atr_indicator
 from .risk import RiskConfig, RiskManager
 from .store import Store
 from .strategies import HOLD, Strategy
@@ -27,8 +28,18 @@ class BacktestResult:
     stats: dict
 
 
+TS_FORMAT = "%Y-%m-%d %H:%M"
+
+
 def _ts(idx) -> str:
-    return pd.Timestamp(idx).strftime("%Y-%m-%d %H:%M")
+    return str(pd.Timestamp(idx).strftime(TS_FORMAT))
+
+
+def _stamps(index: pd.Index) -> list[str]:
+    """Bar timestamps as the Engine expects them (same text as `_ts`, computed in bulk)."""
+    if isinstance(index, pd.DatetimeIndex):
+        return [str(s) for s in index.strftime(TS_FORMAT)]
+    return [_ts(idx) for idx in index]
 
 
 def run_backtest(
@@ -42,27 +53,43 @@ def run_backtest(
 ) -> BacktestResult:
     if len(df) <= strategy.warmup + 2:
         raise ValueError(f"need more than {strategy.warmup + 2} candles for this strategy, got {len(df)}")
-    signals = strategy.signals(df)
+    signals = strategy.signals(df).reindex(df.index).to_numpy()
     broker = PaperBroker(starting_quote, fee_pct, slippage_pct)
     engine = Engine(symbol, broker, RiskManager(risk_cfg), Store(), mode="backtest", batch_mode=True)
 
+    # Plain arrays and pre-formatted timestamps: per-bar pandas label lookups and
+    # strftime calls dominated the loop. The Engine sees exactly the same values.
+    opens, highs, lows, closes = (df[c].to_numpy(dtype=float) for c in ("open", "high", "low", "close"))
+    stamps = _stamps(df.index)
+    atrs = trailing_atr(df, risk_cfg)
     equity = []
     pending = HOLD
-    for idx, bar in zip(df.index, df.itertuples(index=False), strict=True):
-        ts = _ts(idx)
-        open_price = cast(float, bar.open)
-        high_price = cast(float, bar.high)
-        low_price = cast(float, bar.low)
-        close_price = cast(float, bar.close)
+    for i, ts in enumerate(stamps):
+        open_price, close_price = float(opens[i]), float(closes[i])
+        bar_atr = None if atrs is None or not math.isfinite(atrs[i]) else float(atrs[i])
         engine.on_signal(ts, pending, open_price, mark_price=close_price)
-        engine.on_price(ts, low_price, high_price, open_=open_price)
-        pending = int(signals.loc[idx])
+        engine.on_price(ts, float(lows[i]), float(highs[i]), open_=open_price, atr=bar_atr)
+        pending = int(signals[i])
         equity.append(engine.equity(close_price))
     engine.save(force=True)  # persist final state once, not every bar
 
     eq = pd.Series(equity, index=df.index, name="equity")
     trades = engine.store.trades()
     return BacktestResult(eq, trades, compute_stats(eq, trades, df, starting_quote))
+
+
+def trailing_atr(df: pd.DataFrame, risk_cfg: RiskConfig) -> np.ndarray | None:
+    """ATR of the previous closed bar, per bar; None unless the trailing stop is ATR-based.
+
+    The trailing update at bar i already sees bar i's high. Bar i's own ATR would also
+    use its low and close, which may come after that high: look-ahead. Live trading
+    likewise only has the ATR of the last closed candle.
+    """
+    if risk_cfg.trailing_stop_type != "atr":
+        return None
+    period = int(risk_cfg.trailing_stop_atr_period)
+    values: np.ndarray = atr_indicator(df["high"], df["low"], df["close"], period).shift(1).to_numpy(dtype=float)
+    return values
 
 
 def compute_stats(eq: pd.Series, trades: list[dict], df: pd.DataFrame, start: float) -> dict:

@@ -27,6 +27,8 @@
 |---|---|---|
 | `name` | `binance` | `binance` (global), `binanceus` (Binance.US), หรือ `binanceth` (**Binance TH — เงินจริงเท่านั้น**, ใช้ adapter เฉพาะ `bot/th_exchange.py` เพราะ ccxt ไม่มีคลาสและ TH ใช้ `/api/v1`) — เปลี่ยน venue ต้องใช้ key prefix/DB suffix ใหม่ · `binanceth` + `testnet: true` จะถูกปฏิเสธ (TH ไม่มี testnet) |
 | `testnet` | `true` | เฉพาะ `true` / `false` (หรือ YAML boolean) — `bool("false")` ไม่ถูกแปลงเป็น false · `true` = Spot Testnet (เงินปลอม) · `false` = เงินจริง (ต้องผ่านประตูความปลอดภัยเพิ่ม ดู [SECURITY.md](SECURITY.md#real-money-gates)) |
+| `protective_stop` | `false` | **live เท่านั้น** (paper/backtest ไม่สนใจ): หลังซื้อวาง sell stop ค้างไว้บน Binance ใต้ stop ของบอท ให้ไม้ยังมี stop ขณะบอทดับ/ค้าง — หลักการและข้อจำกัดใน [RISK.md](RISK.md#protective-stop) · **ต้องผ่าน checklist บน Spot Testnet ก่อนใช้กับเงินจริง** ([OPERATIONS.md](OPERATIONS.md#protective-stop)) · `binanceth` ไม่รองรับ (ถูกปฏิเสธตอนโหลด config) |
+| `protective_stop_buffer_pct` | `0.5` | stop บน Binance ต่ำกว่า stop ของบอทกี่ % (`0` ≤ ค่า < `10`) — ขณะบอทรัน stop ของบอทจึงทำงานก่อนเสมอ · `0` = ระดับเดียวกัน (ถ้าทั้งสองฝั่งทำงานพร้อมกัน บอทบันทึก fill ของ Binance แทนการขายซ้ำ) |
 
 ### `strategy`
 
@@ -44,7 +46,12 @@
 | `risk_per_trade_pct` | `1.0` | (0, 5] | % ของพอร์ตที่ยอมเสียถ้าโดน stop |
 | `stop_loss_pct` | `2.0` | (0, 100) | ระยะ stop จากราคาเข้า (บังคับมีเสมอ) |
 | `take_profit_pct` | `4.0` | > 0 หรือ `null` | ระยะ TP (`null` = ไม่ใช้) |
-| `trailing_stop_pct` | `null` | (0, 100) หรือ `null` | ระยะ trailing จากราคาสูงสุดหลังเข้า |
+| `trailing_stop_pct` | `null` | (0, 100) หรือ `null` | ระยะ trailing จากราคาสูงสุดหลังเข้า (ใช้กับ `trailing_stop_type: percentage`) |
+| `trailing_stop_type` | `percentage` | `percentage` \| `atr` \| `fixed` | วิธีคำนวณ trailing: % จากจุดสูงสุด / จุดสูงสุด − ATR × ตัวคูณ / จุดสูงสุด − จำนวนคงที่ |
+| `trailing_stop_atr_multiplier` | `2.0` | (0, 10] | ตัวคูณ ATR (`atr`) |
+| `trailing_stop_atr_period` | `14` | ≥ 1 | คาบของ ATR แบบ Wilder (`atr`) — ใช้ ATR ของ **แท่งที่ปิดแล้วล่าสุด** ทั้งใน backtest และ live; live ดึงแท่งย้อนหลังอย่างน้อย 3 × คาบ |
+| `trailing_stop_fixed_amount` | `null` | > 0 หรือ `null` | ระยะคงที่เป็นหน่วยราคา quote (`fixed`) |
+| `trailing_stop_activation_price` | `null` | > 0 หรือ `null` | trailing เริ่มทำงานเมื่อ high ถึงราคานี้ |
 | `max_position_pct` | `25` | (0, 100] | เพดานเงินต่อไม้ (% ของพอร์ต) |
 | `max_daily_loss_pct` | `3.0` | (0, 100] | ขาดทุนรายวัน (UTC) เกินนี้ → หยุดเปิดไม้ถึงวันถัดไป |
 | `max_trades_per_day` | `10` | ≥ 1 | จำนวนไม้ใหม่สูงสุดต่อวัน (UTC) |

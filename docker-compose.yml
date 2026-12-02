@@ -4,6 +4,10 @@
 services:
   bot:
     build: .
+    # Stable hostname: the DB lock records host + pid. Without it every recreated container
+    # (make up after a rebuild, down/up) gets a new hostname and treats the previous
+    # container's lock as another machine's -> the bot could never start again.
+    hostname: binance-bot-${BOT_MODE:-paper}
     command: ["${BOT_MODE:-paper}"]   # live with testnet:false still needs --real-money: not via compose
     env_file: .env
     volumes:

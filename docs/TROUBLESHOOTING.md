@@ -18,6 +18,9 @@
 | `make start` → `bot exited immediately` | error ตอนเริ่ม | ดู 20 บรรทัดที่แสดง หรือ `tail logs/<mode>.log` |
 | `… already running (make attach / make stop)` | มี tmux session อยู่แล้ว | `make stop` ก่อน หรือ `make attach` |
 | `ModuleNotFoundError: ccxt` | ไม่ได้ใช้ venv | ใช้ `make …` หรือ `.venv/bin/python run.py …` |
+| `refusing to start <mode>: database in use by another bot instance (lock held by pid N on <host>)` | มีบอทโหมดเดียวกันรันอยู่แล้ว (tmux / Docker / systemd) | `make ps`, `make dps`, `make service-status` แล้วหยุดตัวที่ไม่ต้องการ — ถ้า host เป็นชื่อ container เก่าและไม่มีบอทรันอยู่จริง ให้ลบ `data/bot.<mode>.db.lock` (ตรวจให้แน่ใจก่อน) |
+| `make service-install` → `systemctl not found` / `Failed to connect to bus` | systemd ไม่ได้เปิด (WSL) | ตั้ง `[boot] systemd=true` ใน `/etc/wsl.conf` แล้ว `wsl --shutdown` ([OPERATIONS.md](OPERATIONS.md#systemd)) |
+| `make service-status` → `failed` / exit-code `2` หรือ `3` | config/ประตู live/DB ถูกใช้ (2) หรือ API key/บัญชีมีปัญหา (3) — unit ตั้งใจไม่ restart | `make service-logs` ดูสาเหตุ แก้ แล้ว `make service-install` |
 
 ## ระหว่างรัน
 

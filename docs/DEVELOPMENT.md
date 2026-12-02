@@ -6,12 +6,13 @@
 |---|---|---|
 | Python | 3.12+ (dev ใช้ 3.14, Docker ใช้ 3.12) | โค้ดใช้ `X \| None`, `datetime.UTC`, `zip(strict=)` |
 | GNU Make | 4.x | |
-| ruff | ≥ 0.6 | ติดตั้งผ่าน `requirements-dev.txt` |
+| ruff | ≥ 0.6 (ล็อกใน `constraints.txt`) | ติดตั้งผ่าน `requirements-dev.txt` |
+| mypy | ≥ 1.13 (ล็อกใน `constraints.txt`) | ติดตั้งผ่าน `requirements-dev.txt` — `make typecheck` |
 | tmux / Docker | ไม่บังคับ | สำหรับรันเบื้องหลัง |
 
 ```bash
 make install        # .venv + requirements-dev.txt ตาม constraints.txt
-make ci             # gate เต็ม (lint, docs, secrets, tests) ต้องผ่านก่อน commit ทุกครั้ง
+make ci             # gate เต็ม (lint, format, types, docs, secrets, tests) ต้องผ่านก่อน commit ทุกครั้ง
 ```
 
 โปรเจกต์อยู่ใน WSL (`~/binance-bot`) — เข้าทาง SSH ได้ที่ `ssh -p 2223 cvsz@192.168.1.85` ควรเก็บไฟล์บน filesystem ของ Linux ไม่ใช่ `/mnt/c` (เร็วกว่ามาก)
@@ -26,7 +27,9 @@ tests/
   test_dashboard.py   summary, HTTP endpoints, token
   test_hardening.py   regression tests ของการแก้ไขจาก audit (order recovery, dust, kill switch, config ฯลฯ)
   test_production.py  regression tests ของ production hardening (fill confirmation, stop reason, reconciliation, config, dashboard, kill switch)
-  test_public_data.py  แปลง klines/µs→ms/CSV/checksum (offline, ไม่ต่อเน็ต)
+  test_public_data.py  แปลง klines/µs→ms/CSV/checksum/ช่วงวันที่ (offline, ไม่ต่อเน็ต)
+  test_research.py     bar permutation, objective, plateau, walk-forward, MCPT (ผลเหมือนกันทุกจำนวน worker), ledger/FDR, คำสั่ง research
+  test_service.py      systemd notify/watchdog (socket จริง), รอส่ง alert ตอนปิด, ปลด lock ของ DB, lock ข้ามรอบบูต
 docs/               เอกสาร
 scripts/            check_docs.py, check_secrets.py (make ci), fetch_public_data.py (make public-data)
 run.py              CLI
@@ -63,6 +66,8 @@ make test ARGS="-k dust -v" # เลือกเฉพาะบาง test
 ```bash
 make lint          # ruff: E, F, W, B, UP, SIM, S (security)
 make fix           # แก้อัตโนมัติที่ปลอดภัย
+make format-check  # ruff format --check (fail ถ้ายังไม่ได้จัดรูปแบบ)
+make typecheck     # mypy
 ```
 
 - บรรทัดยาวสูงสุด 120, type hints ทุก public function, docstring อธิบาย "ทำไม" ไม่ใช่ "ทำอะไร"
@@ -94,8 +99,6 @@ git diff constraints.txt               # review
 
 | หัวข้อ | เหตุผล |
 |---|---|
-| วาง stop/OCO บน Binance | stop ทำงานแม้บอทดับ |
+| ยืนยัน stop บน exchange กับ Spot Testnet แล้วต่อยอดเป็น OCO | stop-loss บน Binance มีแล้ว (`exchange.protective_stop`, ปิดเป็นค่าเริ่มต้น) แต่ตรวจแบบ offline เท่านั้น — ต้องผ่าน checklist ใน [OPERATIONS.md](OPERATIONS.md#protective-stop); take-profit ยังเป็นฝั่งบอท (OCO ต้องจัดการ order list และ fill ของทั้งสองขา) |
 | Equity เฉพาะส่วนของบอทในโหมด live | ไม่ให้เหรียญเดิมในบัญชีมีผลต่อ sizing/kill switch |
-| Walk-forward / parameter sweep ใน backtest | ลด overfitting |
-| CI (GitHub Actions) | รัน `make check` อัตโนมัติเมื่อมี remote |
 | Retry การเข้าไม้ซ้ำในแท่งเดียวกันหลัง ExchangeError | ปัจจุบันจะลองใหม่ทุกรอบ poll จนกว่าจะสำเร็จหรือแท่งใหม่มา |
