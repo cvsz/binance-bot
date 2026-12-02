@@ -10,9 +10,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import math
 import logging
 import time
+from decimal import Decimal, InvalidOperation, ROUND_DOWN
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -191,21 +191,26 @@ class THExchange:
 
     @staticmethod
     def _round_down(value: float, step: float) -> str:
-        if step <= 0:
-            return str(value)
-        decimals = max(0, -int(math.log10(step)))
-        rounded = int(value / step) * step
-        return f"{rounded:.{decimals}f}"
+        """Format a non-negative value down to an exact exchange increment."""
+        try:
+            amount = Decimal(str(value))
+            increment = Decimal(str(step))
+        except InvalidOperation as exc:
+            raise ccxt.InvalidOrder("value and step must be valid decimals") from exc
+        if not amount.is_finite() or not increment.is_finite() or amount < 0 or increment <= 0:
+            raise ccxt.InvalidOrder("value must be finite and non-negative; step must be finite and positive")
+        rounded = (amount / increment).to_integral_value(rounding=ROUND_DOWN) * increment
+        return format(rounded, "f")
 
     def cost_to_precision(self, symbol: str, cost: float) -> str:
         return self._round_down(cost, float(self.markets[symbol]["limits"]["cost"].get("step") or 0.01))
 
     def amount_to_precision(self, symbol: str, amount: float) -> str:
         step = float(self.markets[symbol]["precision"]["amount"])
-        rounded = float(self._round_down(amount, step))
-        if rounded <= 0:
+        rounded = self._round_down(amount, step)
+        if Decimal(rounded) <= 0:
             raise ccxt.InvalidOrder("amount must be greater than the minimum step")
-        return f"{rounded:.8f}".rstrip("0").rstrip(".")
+        return rounded.rstrip("0").rstrip(".") if "." in rounded else rounded
 
     def parse_timeframe(self, timeframe: str) -> int:
         units = {"m": 60, "h": 3600, "d": 86400, "w": 604800}
