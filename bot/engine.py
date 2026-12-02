@@ -168,7 +168,20 @@ class Engine:
         )
         self.risk.record_entry()
         self._mark_dirty()
-        self.save(trade={"ts": ts, "mode": self.mode, "symbol": self.symbol, "side": "buy", "qty": fill.qty, "price": fill.price, "quote": fill.quote, "reason": "signal", "pnl_quote": None, "order_id": fill.order_id})
+        self.save(
+            trade={
+                "ts": ts,
+                "mode": self.mode,
+                "symbol": self.symbol,
+                "side": "buy",
+                "qty": fill.qty,
+                "price": fill.price,
+                "quote": fill.quote,
+                "reason": "signal",
+                "pnl_quote": None,
+                "order_id": fill.order_id,
+            }
+        )
         self.notifier.send(
             f"[{self.mode}] BUY {self.symbol} qty={fill.qty:.6f} @ {fill.price:.4f} "
             f"SL={stop:.4f} TP={take if take is None else round(take, 4)}"
@@ -182,7 +195,20 @@ class Engine:
         self.position = None
         self.risk.record_exit(self.bar_index)
         self._mark_dirty()
-        self.save(trade={"ts": ts, "mode": self.mode, "symbol": self.symbol, "side": "abandon", "qty": pos.qty, "price": None, "quote": None, "reason": reason, "pnl_quote": None, "order_id": ""})
+        self.save(
+            trade={
+                "ts": ts,
+                "mode": self.mode,
+                "symbol": self.symbol,
+                "side": "abandon",
+                "qty": pos.qty,
+                "price": None,
+                "quote": None,
+                "reason": reason,
+                "pnl_quote": None,
+                "order_id": "",
+            }
+        )
         log.error("%s position dropped (%s): %s", ts, reason, detail)
         self.notifier.send(f"[{self.mode}] ⚠️ position {self.symbol} dropped ({reason}): {detail}")
 
@@ -192,7 +218,20 @@ class Engine:
         self.position = None
         self.risk.record_exit(self.bar_index)
         self._mark_dirty()
-        self.save(trade={"ts": ts, "mode": self.mode, "symbol": self.symbol, "side": "sell", "qty": fill.qty, "price": fill.price, "quote": fill.quote, "reason": reason, "pnl_quote": pnl, "order_id": fill.order_id})
+        self.save(
+            trade={
+                "ts": ts,
+                "mode": self.mode,
+                "symbol": self.symbol,
+                "side": "sell",
+                "qty": fill.qty,
+                "price": fill.price,
+                "quote": fill.quote,
+                "reason": reason,
+                "pnl_quote": pnl,
+                "order_id": fill.order_id,
+            }
+        )
         self.notifier.send(f"[{self.mode}] SELL {self.symbol} ({reason}) @ {fill.price:.4f} PnL={pnl:+.2f}")
 
     def _record_partial_exit(self, ts: str, fill, pos: Position, reason: str) -> None:
@@ -202,7 +241,20 @@ class Engine:
         pos.qty -= fill.qty
         pos.cost_quote -= cost
         self._mark_dirty()
-        self.save(trade={"ts": ts, "mode": self.mode, "symbol": self.symbol, "side": "sell", "qty": fill.qty, "price": fill.price, "quote": fill.quote, "reason": reason, "pnl_quote": fill.quote - cost, "order_id": fill.order_id})
+        self.save(
+            trade={
+                "ts": ts,
+                "mode": self.mode,
+                "symbol": self.symbol,
+                "side": "sell",
+                "qty": fill.qty,
+                "price": fill.price,
+                "quote": fill.quote,
+                "reason": reason,
+                "pnl_quote": fill.quote - cost,
+                "order_id": fill.order_id,
+            }
+        )
         self.notifier.send(
             f"[{self.mode}] PARTIAL SELL {self.symbol} ({reason}) {fill.qty:.6f} @ {fill.price:.4f}; {pos.qty:.6f} left"
         )
