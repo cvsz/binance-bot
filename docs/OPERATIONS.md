@@ -155,7 +155,7 @@ make health MODE=live
 ปิดไว้เป็นค่าเริ่มต้น หลักการและข้อจำกัดอยู่ใน [RISK.md](RISK.md#protective-stop) — **ต้องผ่าน checklist นี้บน Spot Testnet ก่อนเปิดกับเงินจริง** (จดผล PASS/FAIL ทีละข้อ):
 
 1. **เปิดใช้**: `config.yaml` → `exchange.testnet: true`, `exchange.protective_stop: true` แล้วเริ่ม live (`make service-install MODE=live` หรือ `make start MODE=live`)
-2. **วางหลังซื้อ**: เมื่อได้ Telegram `BUY` → ที่ [testnet.binance.vision](https://testnet.binance.vision) → Open Orders มีออเดอร์ขาย `STOP_LOSS` (หรือ `STOP_LOSS_LIMIT`) **หนึ่งรายการ**, client order id ขึ้นต้น `bbp`, จำนวน ≈ ขนาดไม้, stop price ≈ `SL` ใน Telegram × (1 − buffer%) — `make status MODE=live` แสดง `protective_order_id` ตรงกัน
+2. **วางหลังซื้อ**: เมื่อได้ Telegram `BUY` → ที่ [testnet.binance.vision](https://testnet.binance.vision) → Open Orders มีออเดอร์ขาย `STOP_LOSS` **หนึ่งรายการ**, client order id ขึ้นต้น `bbp`, จำนวน ≈ ขนาดไม้, stop price ≈ `SL` ใน Telegram × (1 − buffer%) — `make status MODE=live` แสดง `protective_order_id` ตรงกัน
 3. **รีสตาร์ทขณะ stop ค้าง**: หยุดแล้วเริ่มบอทใหม่ → ไม่มี `missing from wallet`/`quantity mismatch`/halt และยังมี stop ตัวเดิมตัวเดียว (ไม่ซ้ำ)
 4. **บอทขายเอง** (signal/TP/stop ของบอท): Order History มี stop สถานะ `CANCELED` **ก่อน** market sell, trades มี sell แถวเดียว, ไม่เหลือออเดอร์ `bbp` ค้าง
 5. **stop ทำงานขณะบอทดับ**: ตั้ง `risk.stop_loss_pct` แคบ (เช่น `0.3`) และ `exchange.protective_stop_buffer_pct: 0` บน testnet, รอเข้าไม้, หยุดบอท, รอจน Order History แสดง stop `FILLED`, เริ่มบอท → Telegram `SELL … (exchange_stop)`, ไม่มี market sell ซ้ำ, `make status` ไม่มี position — คืนค่า config เดิมหลังทดสอบ
