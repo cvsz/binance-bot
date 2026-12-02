@@ -54,8 +54,7 @@ class Store:
         if "event_key" not in trade_columns:
             self.db.execute("ALTER TABLE trades ADD COLUMN event_key TEXT")
         self.db.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_trades_event_key "
-            "ON trades(event_key) WHERE event_key IS NOT NULL"
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_trades_event_key ON trades(event_key) WHERE event_key IS NOT NULL"
         )
 
     def close(self) -> None:
