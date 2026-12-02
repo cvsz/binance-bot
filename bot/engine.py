@@ -67,7 +67,7 @@ class Engine:
         In batch_mode (backtest), per-bar saves are skipped entirely; call save(force=True)
         once at the end to persist the final state.
         """
-        if self._batch_mode and not force:
+        if self._batch_mode and not force and trade is None:
             return
         if not self._dirty and not force:
             return
