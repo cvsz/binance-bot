@@ -423,7 +423,7 @@ def test_symbol_without_stop_orders_halts_entries_but_keeps_managing():
     ex = StopExchange(order_types=("LIMIT", "MARKET"))
     r = live_runner(ex, Store(), protective_stop=True)
     r.restore()
-    assert "allows neither STOP_LOSS nor STOP_LOSS_LIMIT" in (r.engine.risk.state.halted_reason or "")
+    assert "does not support STOP_LOSS market orders" in (r.engine.risk.state.halted_reason or "")
     assert r.engine.protective_buffer is None
 
 
