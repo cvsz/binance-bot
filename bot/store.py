@@ -53,7 +53,10 @@ class Store:
         trade_columns = {row[1] for row in self.db.execute("PRAGMA table_info(trades)")}
         if "event_key" not in trade_columns:
             self.db.execute("ALTER TABLE trades ADD COLUMN event_key TEXT")
-        self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_trades_event_key ON trades(event_key) WHERE event_key IS NOT NULL")
+        self.db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_trades_event_key "
+            "ON trades(event_key) WHERE event_key IS NOT NULL"
+        )
 
     def close(self) -> None:
         """Release the process-level lock and close the database."""
