@@ -42,7 +42,7 @@
 
 | เรื่อง | พฤติกรรม |
 |---|---|
-| ประเภทออเดอร์ | `STOP_LOSS` (กลายเป็น market sell เมื่อถึง trigger) ถ้าเหรียญนั้นรองรับ ไม่งั้น `STOP_LOSS_LIMIT` (GTC) ตั้ง limit ต่ำกว่า trigger 1% — client order id ขึ้นต้น `bbp` และถูกบันทึกลง DB **ก่อน** ส่งออเดอร์ |
+| ประเภทออเดอร์ | ใช้ `STOP_LOSS` (market sell เมื่อถึง trigger) เท่านั้น; **ไม่ใช้ `STOP_LOSS_LIMIT`** เพราะอาจ trigger แล้วไม่ fill เมื่อราคา gap — หาก symbol ไม่รองรับ `STOP_LOSS` จะไม่วาง protective order และแจ้งเตือน; client order id ขึ้นต้น `bbp` และถูกบันทึกลง DB **ก่อน** ส่งออเดอร์ |
 | ใครทำงานก่อน | stop ของบอทอยู่สูงกว่า จึงทำงานก่อนเสมอขณะบอทรัน — stop บน Binance มีไว้ตอนบอทไม่อยู่ หรือราคาร่วงผ่านทั้งสองระดับระหว่างรอบ poll |
 | ก่อนบอทขายเอง | เหรียญถูก stop lock ไว้ → บอทยกเลิก stop ก่อนทุกครั้ง; ถ้า stop ขายไปแล้ว บอทบันทึก fill นั้นเป็น `exchange_stop` (หักค่าธรรมเนียมจาก trade list) **ไม่ขายซ้ำ** · ยกเลิกไม่สำเร็จ → ยังไม่ขาย ลองใหม่รอบถัดไป (แจ้งเตือน `SELL postponed` ถ้า stop ยังเปิดอยู่หลังสั่งยกเลิก) |
 | ทุกรอบ poll | ตรวจสถานะ stop **ก่อน** อ่าน balance (เหรียญที่ถูก lock นับเป็นของบอท และไม่ถูกนับซ้ำหลัง fill) · ถูกยกเลิก/หายไปนอกบอท → แจ้งเตือนแล้ววางใหม่ · ขายไปบางส่วนแล้วหมดอายุ → บันทึกส่วนที่ขาย แล้ววาง stop ให้ส่วนที่เหลือ · ตรวจไม่ได้ (เน็ต/exchange) → ข้ามรอบนั้น stop ของบอทยังทำงานตามปกติ |
@@ -53,7 +53,7 @@
 ข้อจำกัด:
 
 - ไม่ได้วาง take-profit บน Binance (ไม่ใช่ OCO) — TP ยังทำงานฝั่งบอท
-- `STOP_LOSS` เป็น market order: ตลาดผันผวน/สภาพคล่องต่ำอาจได้ราคาแย่กว่า trigger; `STOP_LOSS_LIMIT` อาจไม่ fill ถ้าราคาร่วงเลย limit
+- `STOP_LOSS` เป็น market order: ตลาดผันผวน/สภาพคล่องต่ำอาจได้ราคาแย่กว่า trigger หรือเกิด slippage; หาก symbol ไม่รองรับ `STOP_LOSS` จะไม่มี exchange-side protective stop (ไม่ fallback เป็น `STOP_LOSS_LIMIT`)
 - backtest/paper ไม่จำลอง stop นี้ (stop ของบอทอยู่สูงกว่าจึงทำงานก่อนในแท่งเทียนเสมอ) — ผลต่างมีเฉพาะตอนบอทไม่อยู่
 - ใช้ API เพิ่มราว 1 คำขอ (`GET /api/v3/order`) ต่อรอบ poll ขณะมีไม้เปิด
 - request ที่ส่งถูกตรวจกับ ccxt เวอร์ชันที่ล็อกไว้แบบ offline เท่านั้น — **ต้องผ่าน checklist บน Spot Testnet** ใน [OPERATIONS.md](OPERATIONS.md#protective-stop) ก่อนใช้กับเงินจริง
