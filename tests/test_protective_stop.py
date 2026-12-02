@@ -184,14 +184,13 @@ def test_entry_rests_a_stop_loss_below_the_bot_stop_and_persists_its_id():
     assert e.broker.balances(use_cache=False)[0] == pytest.approx(pos.qty)
 
 
-def test_stop_limit_is_used_where_the_symbol_has_no_stop_loss_orders():
+def test_stop_limit_only_symbols_are_rejected_as_unprotected():
     ex = StopExchange(order_types=("LIMIT", "MARKET", "STOP_LOSS_LIMIT"))
     e = protected_engine(ex)
-    enter(e, ex)
-    _, type_, _, _, limit, params = ex.requests[-1]
-    assert type_ == "STOP_LOSS_LIMIT"
-    assert params["timeInForce"] == "GTC"
-    assert limit == pytest.approx(round(params["stopPrice"] * 0.99, 2))
+    e._enter("t", ex.price)
+    assert e.position is not None and e.position.protective_order_id is None
+    assert not [r for r in ex.requests if r[0] == "create_order"]
+    assert any("STOP_LOSS market orders" in m for m in e.notifier.msgs)
 
 
 def test_disabled_by_default_and_ignored_outside_live():
