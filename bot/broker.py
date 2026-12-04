@@ -320,7 +320,7 @@ class LiveBroker:
         finally:
             self.invalidate_balance_cache()
         self.protected_qty = amount
-        log.info("LIVE PROTECTIVE STOP %s %s qty=%.8f trigger=%.8f", self.symbol, order_type, amount, stop_price)
+        log.info("LIVE PROTECTIVE STOP %s %s qty=%.8f trigger=%.8f", self.symbol, "STOP_LOSS", amount, stop_price)
         return stop_price
 
     def protective_stop_status(self, client_order_id: str) -> dict | None:
