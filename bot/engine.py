@@ -377,6 +377,8 @@ class Engine:
         status = state.get("status") if state else None
         cid = pos.protective_order_id
         if status == "open":
+            if state is None:
+                return
             # A partially filled stop still locks its remainder. Cancel it so the
             # cumulative fill can be booked once and the remaining position re-protected.
             if float(state.get("filled") or 0) <= 0:
