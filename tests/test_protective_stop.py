@@ -696,6 +696,7 @@ def test_restart_reconciles_partial_fill_while_protective_stop_is_still_open():
     stop = enter(protected_engine(ex, store), ex)
     original_qty = store.get("position")["qty"]
     ex.trigger_stops(stop["stopPrice"] - 0.5, fill_ratio=0.4, then="open")
+    ex.price = stop["stopPrice"] + 1.0  # price rebounds before the remaining position is re-protected
 
     # The process restarts while the exchange order is still open with a partial fill.
     r = live_runner(ex, store, protective_stop=True)
