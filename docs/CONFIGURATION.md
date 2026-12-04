@@ -108,13 +108,14 @@ db_path: data/eth.db
 | `BINANCE_TESTNET_API_KEY` / `BINANCE_TESTNET_API_SECRET` | `live` + `testnet: true` + `name: binance` | สร้างที่ https://testnet.binance.vision |
 | `BINANCE_API_KEY` / `BINANCE_API_SECRET` | `live` + `testnet: false` + `name: binance` | เปิดเฉพาะ Spot Trading, ปิด Withdrawals, ผูก IP whitelist |
 | `BINANCEUS_TESTNET_*` / `BINANCEUS_*` | ใช้กับ `name: binanceus` | prefix เปลี่ยนตาม venue (ดู `bot/venues.py`); หลักการเดียวกัน |
+| `BINANCETH_API_KEY` / `BINANCETH_API_SECRET` (หรือ `BINANCE_TH_*`) | `live` + `testnet: false` + `name: binanceth` | HMAC เท่านั้น; TH ไม่มี testnet และทุกออเดอร์เป็นเงินจริง |
 | `BOT_CONFIRM_REAL_MONEY` | เงินจริง | ต้องเป็น `YES_I_ACCEPT_THE_RISK` ทุกตัวอักษร |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | ไม่บังคับ | เปิดการแจ้งเตือน (ต้องมีทั้งคู่) |
 | `DASHBOARD_TOKEN` | dashboard ที่ bind นอก localhost | ใช้ค่าสุ่มยาว เช่น `python -c "import secrets;print(secrets.token_urlsafe(32))"` |
 
-`*_API_SECRET` รับได้ทั้ง secret แบบ HMAC (System generated) และ **PEM private key แบบ Self-generated (Ed25519/RSA)** — ccxt เลือกวิธีเซ็นให้เองจากเนื้อหา (ดู [SECURITY.md](SECURITY.md#api-key-types)); ถ้าเป็น PEM ต้องเขียนเป็น quoted multiline ใน `.env` และ **ห้ามเข้ารหัสด้วย passphrase**
+สำหรับ `binance` และ `binanceus`, `*_API_SECRET` รับได้ทั้ง HMAC และ **PEM private key แบบ Self-generated (Ed25519/RSA)** ตามที่ ccxt รองรับ. ส่วน `binanceth` ใช้ adapter เฉพาะที่รองรับ **HMAC เท่านั้น** และปฏิเสธ PEM. ถ้าเป็น PEM ต้องเขียนเป็น quoted multiline ใน `.env` และ **ห้ามเข้ารหัสด้วย passphrase** (ดู [SECURITY.md](SECURITY.md#api-key-types))
 
-บอทรับชื่อตัวแปรแบบอื่นได้ด้วย (alias ตาม `bot/venues.py`): `BINANCE_TH_*` ใช้แทน `BINANCE_*` ของ venue `binance`, และ `BINANCE_US_*` ใช้แทน `BINANCEUS_*` ของ venue `binanceus` — ตัวใดตั้งครบทั้ง key+secret ตัวนั้นจะถูกใช้ก่อน **แต่ venue ยังเป็นคนเลือก host ที่จะยิง** (เช่น key TH ก็ยังใช้กับ host global ไม่ได้) ดู [SECURITY.md](SECURITY.md#api-key-types)
+บอทรองรับ alias ตาม venue ใน `bot/venues.py`: `binance` รับ `BINANCE_TH_*` เป็น alias เดิมของ `BINANCE_*`; `binanceus` รับ `BINANCE_US_*` แทน `BINANCEUS_*`; และ `binanceth` รับ `BINANCE_TH_*` แทน `BINANCETH_*`. **ค่า `exchange.name` เป็นตัวเลือก host เสมอ** — prefix ของ key ไม่ได้เปลี่ยน venue ให้อัตโนมัติ. Binance TH รับ HMAC เท่านั้นและไม่มี testnet. ดู [SECURITY.md](SECURITY.md#api-key-types)
 
 ตัวแปรใน environment จริงมีผลเหนือกว่าค่าใน `.env` (พฤติกรรมของ `python-dotenv`)
 
