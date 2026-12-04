@@ -267,12 +267,23 @@ class Engine:
         fill = self.broker.protective_fill(state)
         if fill is None:
             return False
+        # Clear the old stop reference in memory only. The updated position and its
+        # trade event must be committed together by _record_exit/_record_partial_exit.
+        pos.protective_order_id = None
+        pos.protective_stop_price = None
+        self._mark_dirty()
         rest_value = (pos.qty - fill.qty) * fill.price
-        if fill.qty >= pos.qty * 0.999999 or rest_value < self.broker.min_order_quote():
-            self._record_exit(ts, fill, pos, "exchange_stop")
-            return True
-        self._record_partial_exit(ts, fill, pos, "exchange_stop")
-        return False
+        try:
+            if fill.qty >= pos.qty * 0.999999 or rest_value < self.broker.min_order_quote():
+                self._record_exit(ts, fill, pos, "exchange_stop")
+                return True
+            self._record_partial_exit(ts, fill, pos, "exchange_stop")
+            return False
+        except Exception:
+            # A failed transaction must not leave the running process with a cleared
+            # order reference or a position different from the durable SQLite state.
+            self.load()
+            raise
 
     def _clear_protective(self, pos: Position) -> None:
         pos.protective_order_id = None
@@ -293,8 +304,13 @@ class Engine:
         state = self.broker.cancel_protective_stop(pos.protective_order_id)
         if state is not None and state.get("status") == "open":
             raise BrokerError(f"protective stop {pos.protective_order_id} is still open after cancelling it")
-        self._clear_protective(pos)
-        return self._book_protective_fill(ts, state)
+        if self._book_protective_fill(ts, state):
+            return True
+        # No fill was booked (including an empty/unknown order response): persist the
+        # cancellation. A partial fill already committed its reduced position + event.
+        if pos.protective_order_id:
+            self._clear_protective(pos)
+        return False
 
     def _place_protective(self, ts: str) -> None:
         """Rest the protective stop for the current position (live, when enabled)."""
@@ -362,9 +378,12 @@ class Engine:
         if status == "open":
             return  # resting, or partly filled and still working: nothing to book yet
         cid = pos.protective_order_id
-        self._clear_protective(pos)
         if self._book_protective_fill(ts, state) or self.position is None:
             return
+        # A partial fill already atomically cleared the old reference. Otherwise this
+        # order ended without a fill, so persist the cleared reference before retrying.
+        if pos.protective_order_id == cid:
+            self._clear_protective(pos)
         log.warning("%s protective stop %s is %s", ts, cid, status or "unknown to the exchange")
         self.notifier.send(
             f"[{self.mode}] ⚠️ protective stop {status or 'missing on the exchange'} - "
