@@ -375,9 +375,17 @@ class Engine:
         if pos is None:
             return
         status = state.get("status") if state else None
-        if status == "open":
-            return  # resting, or partly filled and still working: nothing to book yet
         cid = pos.protective_order_id
+        if status == "open":
+            # A partially filled stop still locks its remainder. Cancel it so the
+            # cumulative fill can be booked once and the remaining position re-protected.
+            if float(state.get("filled") or 0) <= 0:
+                return
+            state = self.broker.cancel_protective_stop(cid) if cid else state
+            if state is not None and state.get("status") == "open":
+                log.warning("%s partially filled protective stop %s is still open after cancelling", ts, cid)
+                return
+            status = state.get("status") if state else None
         if self._book_protective_fill(ts, state) or self.position is None:
             return
         # A partial fill already atomically cleared the old reference. Otherwise this
