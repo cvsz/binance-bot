@@ -691,7 +691,6 @@ def test_crash_during_protective_fill_booking_keeps_durable_order_for_restart(mo
     assert ex.market_sells() == []
 
 
-
 def test_restart_reconciles_partial_fill_while_protective_stop_is_still_open():
     ex, store = StopExchange(), Store()
     stop = enter(protected_engine(ex, store), ex)
