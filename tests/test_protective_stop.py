@@ -654,7 +654,6 @@ def test_fatal_stop_alert_says_what_still_protects_the_position(monkeypatch):
     assert "NOT protected" in r.engine.notifier.msgs[-1]
 
 
-
 def test_crash_during_protective_fill_booking_keeps_durable_order_for_restart(monkeypatch):
     ex, store = StopExchange(), Store()
     e = protected_engine(ex, store)
