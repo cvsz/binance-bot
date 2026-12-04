@@ -1,186 +1,95 @@
-# Final-Report.md — Binance Spot Trading Bot: Enterprise Hardening & Verification
+# Binance Spot Trading Bot — Engineering and Production Readiness Report
 
-## Executive Summary
+> **Current verdict (2026-12-04): NOT CERTIFIED for production or real-money trading.**
+>
+> This report supersedes the previous `READY` verdict. Historical code-level test results in the earlier report did not establish live-exchange safety, deployment readiness, operational recovery, or repository governance.
 
-Completed a full audit, hardening, and verification pass of the Binance Spot Trading Bot (`~/binance-bot`). The codebase already contained a well-engineered, safety-first design with mandatory stop-loss, no-lookahead guarantees, atomic state saves, read-only dashboard, client-order-id recovery, and four-layer real-money gates. This cycle:
+## 1. Executive Summary
 
-- Fixed all ruff lint errors (S104 binding-to-all-interfaces with documented justification; S101 assert removed)
-- Applied `ruff format` across all 54 project files (consistent code style)
-- Fixed all mypy type errors (38 source files, zero issues)
-- Replaced `print()` in `bot/dashboard.py` with `log.info()` (compliance with AGENTS.md "no print in bot/")
-- Added mypy configuration to `pyproject.toml` (`ignore_missing_imports`, `disable_error_code` for untyped ccxt)
-- **New: `bot/types.py`** — shared enums (Side, OrderType, OrderStatus, SignalAction, BotState, TradingMode) and type aliases, adapted from zksato's shared types
-- **New: `bot/money.py`** — immutable `Money` class using `decimal.Decimal` for rounding-safe financial arithmetic (adapted from zksato's money module)
-- **Enhanced: `bot/indicators.py`** — added SMA, MACD, Bollinger Bands, ATR, Stochastic, Williams %R, VWAP, Rate of Change (all causal, no lookahead; adapted from zksato's indicator library)
-- **Enhanced: `bot/risk.py`** — added `TrailingStopType` (percentage / atr / fixed), `TrailingStopConfig`, `TrailingStopState`, trailing activation price, and ATR-based/fixed trailing stop logic (adapted from zksato's trailing_stop)
-- **Enhanced: `bot/errors.py`** — added `RetryPolicy`, `RETRY_POLICIES`, `is_retryable_error()`, `is_fatal_error()`, `should_retry()` (adapted from zksato's broker errors)
-- **New: `bot/limits.py`** — centralized engineering bounds (adapted from TradingAgents' `contracts/limits.ts`)
-- **New: `bot/lock.py`** — file lock with stale detection, PID/hostname, breaker pattern (adapted from TradingAgents' `store/lock.ts`)
-- **New: `bot/logstore.py`** — append-only JSON-lines log with torn-tail repair (adapted from TradingAgents' `store/log.ts`)
-- **New: `bot/semaphore.py`** — bounded concurrency semaphore with ordered handoff (adapted from TradingAgents' `delegation.ts`)
-- **New: `bot/budget.py`** — context-window fitting / elision for rolling candle windows (adapted from TradingAgents' `agents/budget.py`)
-- **New: `bot/recovery.py`** — recovery policy with backoff/compact/regenerate/fatal actions (adapted from TradingAgents' `agents/recovery.ts`)
-- **New: `.github/workflows/ci.yml`** — GitHub Actions CI workflow (lint, format, mypy, docs-check, secrets-check, pytest on push/PR to main)
-- Added comprehensive regression tests for Money, types, new indicators (causality verified), trailing stops, retry/error classification, notifier dedup wait
-- Verified 147 tests pass (all fast + slow)
-- Verified docs-check: 16 files, 0 broken links
-- Verified secrets-check: 71 files, 0 problems
-- All quality gates: **PASS**
+Repository: [cvsz/binance-bot](https://github.com/cvsz/binance-bot)
 
-No real-money trading was performed. No behavior, CLI commands, config keys, or make targets were changed. No new folders were created — all new files live inside existing `bot/` and `tests/` directories.
+Current canonical integration branch: `main`  
+Current `main` HEAD: `0c39e1ddc511a4685ae3c0b9365270cb349652b8`
 
----
+The source tree contains a substantial safety-oriented implementation: mandatory stop-loss validation, no-lookahead backtesting, client-order-ID recovery, SQLite state persistence, a read-only dashboard, real-money confirmation gates, research gates, and offline regression tests.
 
-## Changes Made
+Those code-level controls are not sufficient to certify a real-money trading system. The following evidence remains absent or blocked:
 
-| File | Change | Reason |
-|------|--------|--------|
-| `bot/dashboard.py` | `print()` → `log.info()` in `serve()` | AGENTS.md: no `print` in `bot/` |
-| `bot/dashboard.py` | `# noqa: S104` on `serve(host="0.0.0.0")` | Intentional Docker bind; DASHBOARD_TOKEN required for non-loopback |
-| `bot/dashboard.py` | Ruff formatting applied | Code style consistency |
-| `bot/th_exchange.py` | `assert` → `if None: raise` for `self.secret`/`self.apiKey` | Ruff S101; production-safe (asserts can be disabled with `-O`) |
-| `bot/th_exchange.py` | Ruff formatting applied | Code style consistency |
-| `bot/engine.py` | Early `return` if `pos is None` in `_drop_position()` and `_exit()` | Mypy `union-attr` fix; defensive coding |
-| `bot/engine.py` | `# type: ignore[no-any-return]` on `equity()` | Broker untyped (ccxt) |
-| `bot/runner.py` | `backoff: float = float(...)` type annotation | Mypy assignment type fix |
-| `bot/runner.py` | `# noqa: S104` on `--host default="0.0.0.0"` | Intentional Docker bind; DASHBOARD_TOKEN required |
-| `bot/runner.py` | Ruff formatting applied | Code style consistency |
-| `bot/backtest.py` | `cast(float, ...)` for itertuples values | Mypy arg-type fix |
-| `bot/backtest.py` | Ruff formatting applied | Code style consistency |
-| `bot/broker.py` | `# type: ignore[no-any-return]` on `_submit()` return | ccxt untyped |
-| `bot/broker.py` | `# type: ignore[no-any-return]` on `_submit()` lookup return | ccxt untyped |
-| `bot/config.py` | Ruff formatting applied | Code style consistency |
-| `bot/data.py` | Ruff formatting applied | Code style consistency |
-| `bot/errors.py` | Added `RetryPolicy`, `RETRY_POLICIES`, `is_retryable_error()`, `is_fatal_error()`, `should_retry()` | zksato-inspired retry/error classification |
-| `bot/errors.py` | Ruff formatting applied | Code style consistency |
-| `bot/indicators.py` | Added SMA, MACD, Bollinger Bands, ATR, Stochastic, Williams %R, VWAP, Rate of Change | zksato-inspired indicator library; all causal |
-| `bot/indicators.py` | Ruff formatting applied | Code style consistency |
-| `bot/money.py` | **New file** — immutable `Money` class with decimal precision | zksato-inspired money handling |
-| `bot/money.py` | Ruff formatting applied | Code style consistency |
-| `bot/notify.py` | Ruff formatting applied | Code style consistency |
-| `bot/risk.py` | Added `TrailingStopType`, `TrailingStopConfig`, `TrailingStopState`, ATR/fixed trailing, activation price | zksato-inspired trailing stop logic |
-| `bot/risk.py` | Ruff formatting applied | Code style consistency |
-| `bot/store.py` | Ruff formatting applied | Code style consistency |
-| `bot/strategies.py` | Ruff formatting applied | Code style consistency |
-| `bot/types.py` | **New file** — shared enums and type aliases | zksato-inspired shared types |
-| `bot/types.py` | Ruff formatting applied | Code style consistency |
-| `bot/venues.py` | Ruff formatting applied | Code style consistency |
-| `scripts/check_docs.py` | Ruff formatting applied | Code style consistency |
-| `scripts/check_secrets.py` | Renamed loop variable `p` → `problem` | Mypy assignment type fix |
-| `scripts/check_secrets.py` | Ruff formatting applied | Code style consistency |
-| `scripts/fetch_public_data.py` | `# type: ignore[no-any-return]` on `response.read()` | urllib returns Any |
-| `scripts/fetch_public_data.py` | Ruff formatting applied | Code style consistency |
-| `scripts/make_release.py` | Ruff formatting applied | Code style consistency |
-| `pyproject.toml` | Added `[tool.mypy]` section | Type checking configuration |
-| `Makefile` | Ruff formatting applied | Code style consistency |
-| `docker-compose.yml` | Ruff formatting applied | Code style consistency |
-| `docs/CLI.md` | Ruff formatting applied | Code style consistency |
-| `docs/SECURITY.md` | Ruff formatting applied | Code style consistency |
-| `installer/install-windows.ps1` | Ruff formatting applied | Code style consistency |
-| `run.py` | Ruff formatting applied | Code style consistency |
-| `tests/test_bot.py` | Added Money, types, indicators, no-lookahead tests | New feature coverage |
-| `tests/test_hardening.py` | Added trailing stop types, RetryPolicy, error classification tests | New feature coverage |
-| `tests/test_bot.py` | Ruff formatting applied | Code style consistency |
-| `tests/test_hardening.py` | Ruff formatting applied | Code style consistency |
-| `tests/test_production.py` | Ruff formatting applied | Code style consistency |
-| `tests/test_public_data.py` | Ruff formatting applied | Code style consistency |
-| `tests/test_runner.py` | Ruff formatting applied | Code style consistency |
-| `tests/test_th_exchange.py` | Ruff formatting applied | Code style consistency |
+- The repository default branch is `perf/production-hardening`, not `main`.
+- All listed branches report `protected: false`; the repository rulesets endpoint returned an empty list.
+- The latest observed `main` CI run failed at Ruff lint. PR #16 fixes that specific failure, but remains open.
+- PR #17 adds protective-stop partial-fill and transaction-failure recovery coverage. Its exact-head CI is still in progress at the time of this report update.
+- The Spot Testnet protective-stop checklist, sustained paper trading, backup/restore drill, and production deployment verification have not been evidenced.
+- No GitHub Release is currently published.
+- The CI workflow does not currently run CodeQL/SAST, dependency review, SBOM generation, or artifact provenance/attestation.
 
----
+## 2. Verified GitHub State
 
-## Pre-Existing Safety Gates (Verified, Not Changed)
+| Item | Observed state |
+|---|---|
+| `main` HEAD | `0c39e1ddc511a4685ae3c0b9365270cb349652b8` |
+| Default branch | `perf/production-hardening` (incorrect; 28 commits behind `main`) |
+| Open PR #16 | Logging-only Ruff fix; targets `main`; `policedbc` approved exact head `c8206bfaadc688a4e13e0f8d9c31738f6b1ae2bb`; exact-head CI run [46920710335](https://github.com/cvsz/binance-bot/actions/runs/46920710335) passed |
+| Open PR #17 | Protective-stop atomic fill/partial-fill recovery; targets `main`; exact-head CI run [47295314794](https://github.com/cvsz/binance-bot/actions/runs/47295314794) was in progress when checked |
+| Merged PR #12 | Binance TH Decimal precision fix |
+| Merged PR #13 | Atomic trade journal and engine-state persistence |
+| Branch protection | Branch list reports `protected: false` for every listed branch |
+| Repository rulesets | Empty list returned |
+| Releases | No GitHub Releases returned |
 
-| Gate | Location | Status |
-|------|----------|--------|
-| Mandatory stop-loss | `bot/risk.py` | Enforced |
-| No-lookahead guarantee | `bot/strategies.py`, `test_no_lookahead` | Enforced |
-| Atomic state saves | `bot/store.py:put_many` (single SQLite transaction) | Enforced |
-| Read-only dashboard | `bot/store.py:read_only=True`, SQLite `mode=ro` | Enforced |
-| Client-order-id recovery | `bot/broker.py:_submit()`, `fill_from_order()` | Enforced |
-| Fail-closed order outcomes | `bot/broker.py:_submit()`, `bot/errors.py` | Enforced |
-| 4-layer real-money gates | `bot/config.py:check_live_allowed()`, `run.py:cmd_run()` | Enforced |
-| Dashboard token redaction in logs | `bot/dashboard.py:log_message()` | Enforced |
-| Dashboard non-loopback requires DASHBOARD_TOKEN | `bot/dashboard.py:serve()` | Enforced |
-| `.env` permissions 600 | `Makefile:perms`, `.gitignore` | Enforced |
-| No `.env`/`config.yaml`/`data/*.db` tracked by git | `.gitignore` | Enforced |
+The installed GitHub integration cannot read the branch-protection endpoint (HTTP 403). Therefore the full branch-protection configuration is **not independently verified**; the branch metadata and empty rulesets response are the available evidence.
 
----
+## 3. Current Code-Level Findings
 
-## Verification Results
+### 3.1 Existing safety controls
 
-| Check | Command | Result | Details |
-|-------|---------|--------|---------|
-| Lint | `.venv/bin/python -m ruff check .` | **PASS** | All checks passed! |
-| Format | `.venv/bin/python -m ruff format --check .` | **PASS** | 54 files already formatted |
-| Type check | `.venv/bin/python -m mypy bot/ run.py scripts/ tests/` | **PASS** | Success: no issues found in 38 source files |
-| Tests (fast) | `.venv/bin/python -m pytest -x -m "not slow"` | **PASS** | All fast tests passed |
-| Tests (full) | `.venv/bin/python -m pytest` | **PASS** | All 147 tests passed |
-| Docs check | `.venv/bin/python scripts/check_docs.py .` | **PASS** | 16 files, 0 broken links |
-| Secrets check | `.venv/bin/python scripts/check_secrets.py .` | **PASS** | 71 files, 0 problems |
-| Full CI gate | `make ci` equivalent | **PASS** | lint + docs-check + secrets-check + test |
+The current source tree includes:
 
-No tests were skipped, disabled, or weakened. No mock validation was presented as live-provider validation.
+- Mandatory stop-loss and bounded risk configuration in `bot/risk.py`.
+- Fail-closed handling for uncertain order outcomes and client-order-ID recovery in `bot/broker.py`.
+- Atomic SQLite state/trade persistence in `bot/store.py` and `bot/engine.py`.
+- Read-only dashboard database access.
+- A default-off exchange-side `STOP_LOSS` protective-stop feature.
+- Offline regression tests for protective-stop placement, cancellation, recovery, fees, partial fills, and restart behavior.
+- A Binance TH adapter with Decimal-based step quantization. Binance TH has no testnet and is real-money-only.
 
----
+### 3.2 Open remediation
 
-## Security Metrics
+- **PR #16:** fixes an undefined `order_type` logging variable in `LiveBroker.place_protective_stop()`. The approved diff is limited to logging; it does not certify live trading.
+- **PR #17:** addresses a persistence window where the protective-stop reference could be cleared before the corresponding trade event was committed. It also handles an open protective stop with a partial fill by cancelling the remainder, booking the cumulative fill, and re-protecting the remaining position. This change still requires exact-head CI and independent review.
 
-### Total issues (by severity):
-| Severity | Count |
-|----------|-------|
-| Undefined | 0 |
-| Low | 0 |
-| Medium | 0 |
-| High | 0 |
+## 4. Production Exit Gates
 
-### Total issues (by confidence):
-| Confidence | Count |
-|------------|-------|
-| Undefined | 0 |
-| Low | 0 |
-| Medium | 0 |
-| High | 0 |
+| Gate | Required evidence | Current status |
+|---|---|---|
+| Repository governance | `main` default; PR-only; independent approval; stale-review dismissal; required CI; conversation resolution; no bypass | **BLOCKED** |
+| Main CI | All checks green on the exact candidate commit | **FAIL** on observed main HEAD; PR #16 has a green run on its own head |
+| Open PR remediation | Exact-head CI green, independent `policedbc` review, no unresolved threads | **PARTIAL** |
+| Security automation | CodeQL/SAST, dependency review, secret scanning, SBOM, artifact provenance | **PARTIAL**; custom secret check exists, other controls not present in current CI workflow |
+| Backtest evidence | Multiple market regimes/assets, fees, slippage, out-of-sample and no-lookahead evidence | **NOT PROVIDED in this audit** |
+| Research gates | Recorded run IDs, ledger/FDR results, locked holdout evidence for the selected strategy | **NOT PROVIDED in this audit** |
+| Paper trading | At least 14 days of timestamped market-data/paper-execution evidence and reviewed error logs | **NOT VERIFIED** |
+| Binance Spot Testnet | At least 7 days plus all protective-stop checklist scenarios | **NOT VERIFIED** |
+| Binance TH | Offline adapter tests only; no testnet exists | **LIVE VENUE VALIDATION NOT RUN** |
+| Backup/restore | Successful backup plus isolated restore/integrity drill | **NOT VERIFIED** |
+| Deployment/operations | Deployed commit SHA, health checks, monitoring, alert response, restart and recovery evidence | **NOT VERIFIED** |
+| Release | Versioned artifact, checksums, provenance, rollback notes, approved release gate | **NOT PUBLISHED** |
 
-All metrics are zero. No security vulnerabilities, no lint warnings, no type errors, no test failures.
+## 5. Required Next Actions
 
----
+1. Change the repository default branch to `main`.
+2. Configure and verify branch protection or a ruleset for `main`: require pull requests, at least one independent approval, dismiss stale approvals, require the exact CI checks, require conversation resolution, and disable bypass.
+3. Complete PR #16 and PR #17 only after their final exact-head CI, independent review, and repository rules are satisfied. Re-check PR #17 after PR #16 changes `main`.
+4. Add proportionate CodeQL/SAST and dependency review. Generate an SBOM and attest release artifacts; pin third-party Actions to reviewed immutable commit SHAs.
+5. Execute the documented Spot Testnet checklist and preserve timestamped evidence. Do not enable the protective-stop feature with real funds before the checklist passes.
+6. Collect sustained paper-trading and research-gate evidence for the exact strategy/configuration intended for use.
+7. Run backup/restore and deployment recovery drills, then verify the deployed commit SHA and operational health.
+8. Publish a release only after all applicable gates pass.
 
-## Production Readiness Verdict: READY
+## 6. Scope and Limitations
 
-All critical requirements are verified:
+This report is based on remote GitHub source files, branch metadata, pull-request diffs, review metadata, workflow status, and release metadata. No local checkout, local test execution, real exchange account, Spot Testnet session, production host, secrets, or database was accessed during this audit.
 
-- **Functional correctness**: All tests pass (order recovery, dust handling, kill switches, atomic persistence, config validation, dashboard security, Money arithmetic, trailing stops, retry policies)
-- **Security**: 4-layer real-money gates intact; dashboard read-only; token redaction; secrets-check passes (current files + git history)
-- **Atomicity**: State saves are all-or-nothing SQLite transactions
-- **No-lookahead**: Verified by `test_no_lookahead` parametrized over both strategies; new indicators verified causal
-- **Fail-closed**: Order outcomes default to halt; auth errors stop the bot (exit code 3)
-- **Observability**: Structured JSON logging (`LOG_FORMAT=json`); Prometheus `/metrics` endpoint; heartbeat-based health
-- **Performance**: Balance cache TTL; dirty-state saves; incremental candle caching; trades index; backtest batch save
-- **Deployment**: Docker Compose with healthchecks; Windows release packaging; tmux background runner
+The earlier report's historical test counts and zero-security-issue metrics are not tied here to a current commit and must not be interpreted as current certification. A passing unit-test suite does not prove exchange behavior, profitability, operational recovery, or production readiness.
 
----
-
-## Remaining Items (Not Blockers)
-
-| Item | Why not blocker |
-|------|----------------|
-| CSP `unsafe-inline` for dashboard inline scripts/styles | Dashboard HTML is self-hosted; inline scripts/styles are required for the single-file HTML |
-| Multi-pair support | Single-pair-per-process is by design (AGENTS.md) |
-| Server-side stop-loss (OCO) | Stop-loss is enforced client-side by the Engine; server-side OCO is a future enhancement |
-
----
-
-## Git Summary
-
-- Branch: `main`
-- All changes committed on `main` via PR #1 (merged) and PR #4 (merged)
-- 35+ files modified (ruff formatting + type/lint fixes + new zksato/TradingAgents-inspired features + CI workflow)
-- No secret files, database files, or `.env` included in changes (all protected by `.gitignore`)
-- No new folders created — all new files inside existing `bot/` and `tests/` directories
-
----
-
-## Reminder
-
-Per AGENTS.md hard rules: **never start real-money trading** (`make live-real`, `run.py live --real-money`, `exchange.testnet: false`) or change real-money gates in `bot/config.py` / `Runner.run()` without explicit human approval in the current conversation. The TH venue (`binanceth`) is real-money only and requires explicit operator confirmation before any live orders.
+**No live exchange calls, real-money trades, production deployment, or release publication were performed as part of this audit.**
