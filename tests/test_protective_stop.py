@@ -9,6 +9,7 @@ working when the exchange refuses the stop.
 
 from __future__ import annotations
 
+import sqlite3
 import time
 
 import ccxt
@@ -651,3 +652,38 @@ def test_fatal_stop_alert_says_what_still_protects_the_position(monkeypatch):
     r.engine.position.protective_order_id = None
     r.tick(30)
     assert "NOT protected" in r.engine.notifier.msgs[-1]
+
+
+
+def test_crash_during_protective_fill_booking_keeps_durable_order_for_restart(monkeypatch):
+    ex, store = StopExchange(), Store()
+    e = protected_engine(ex, store)
+    stop = enter(e, ex)
+    ex.trigger_stops(stop["stopPrice"] - 1.0)
+
+    commit = store.commit_state_and_trade
+    attempts = 0
+
+    def fail_once(items, trade):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise sqlite3.OperationalError("simulated transaction failure")
+        return commit(items, trade)
+
+    monkeypatch.setattr(store, "commit_state_and_trade", fail_once)
+    with pytest.raises(sqlite3.OperationalError, match="simulated transaction failure"):
+        e.sync_protective("t1")
+
+    # The state update and sell event must be one transaction: after the failed
+    # write, the durable position still carries the exchange client id for recovery.
+    persisted = store.get("position")
+    assert persisted["protective_order_id"] == stop["clientOrderId"]
+    assert not [t for t in store.trades() if t["side"] == "sell"]
+
+    # Simulate a process restart. The closed order is reconciled and booked once.
+    r = live_runner(ex, store, protective_stop=True)
+    r.restore()
+    assert r.engine.position is None
+    assert [t["reason"] for t in store.trades() if t["side"] == "sell"] == ["exchange_stop"]
+    assert ex.market_sells() == []
