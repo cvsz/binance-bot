@@ -120,8 +120,11 @@ class StopExchange(FakeExchange):
         for order in self.orders.values():
             if order.get("stopPrice") and order["status"] == "open" and price <= order["stopPrice"]:
                 qty = order["amount"] * fill_ratio
-                self.locked -= order["amount"]
-                self.base += order["amount"] - qty  # an expired remainder is released
+                if then == "open":
+                    self.locked -= qty  # the unfilled remainder stays locked
+                else:
+                    self.locked -= order["amount"]
+                    self.base += order["amount"] - qty  # an expired remainder is released
                 self.quote += qty * price * 0.999
                 order.update(
                     status=then if fill_ratio < 1 else "closed",
@@ -686,3 +689,29 @@ def test_crash_during_protective_fill_booking_keeps_durable_order_for_restart(mo
     assert r.engine.position is None
     assert [t["reason"] for t in store.trades() if t["side"] == "sell"] == ["exchange_stop"]
     assert ex.market_sells() == []
+
+
+
+def test_restart_reconciles_partial_fill_while_protective_stop_is_still_open():
+    ex, store = StopExchange(), Store()
+    stop = enter(protected_engine(ex, store), ex)
+    original_qty = store.get("position")["qty"]
+    ex.trigger_stops(stop["stopPrice"] - 0.5, fill_ratio=0.4, then="open")
+
+    # The process restarts while the exchange order is still open with a partial fill.
+    r = live_runner(ex, store, protective_stop=True)
+    r.restore()
+
+    assert stop["status"] == "canceled"
+    assert r.engine.position is not None
+    (sell,) = [t for t in store.trades() if t["side"] == "sell"]
+    assert sell["reason"] == "exchange_stop"
+    assert sell["qty"] == pytest.approx(stop["amount"] * 0.4)
+    assert r.engine.position.qty == pytest.approx(original_qty - sell["qty"])
+    assert r.engine.risk.state.halted_reason is None
+    assert ex.market_sells() == []
+
+    # Startup reconciliation leaves placement until the first tick, after the wallet check.
+    r.engine.sync_protective("t1")
+    (replacement,) = ex.stop_orders("open")
+    assert replacement["amount"] == pytest.approx(int(r.engine.position.qty * 1e5) / 1e5)
