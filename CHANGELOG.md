@@ -31,6 +31,7 @@
 
 ### Fixed
 - Align Binance TH examples and credential documentation with the implemented `binanceth` adapter: document `BINANCETH_*` / `BINANCE_TH_*`, HMAC-only credentials, and the no-testnet real-money boundary; add alias/isolation regression tests.
+- Protective-stop fills now clear the old exchange-order reference in the same SQLite transaction as the position update and trade event. If booking fails, the engine reloads durable state so the next tick/restart can reconcile the original client order ID without a duplicate sell. A still-open stop with a partial fill is cancelled and reconciled before re-protecting the remainder.
 - Binance TH precision now uses `Decimal` step quantization with `ROUND_DOWN`; increments such as `0.005`, `0.05`, `0.25` and `1` no longer rely on `log10`/binary-float formatting. Added offline regression coverage.
 - **`trailing_stop_type: atr` ไม่เคย trail** — config รับค่าได้ แต่ `Engine.on_price()` ไม่เคยส่งค่า ATR ให้ `update_trailing()` stop จึงไม่ขยับเลย → backtest และ live ส่ง ATR ของแท่งที่ปิดแล้วล่าสุด (ไม่มี look-ahead) และ live ดึงประวัติอย่างน้อย 3 × คาบของ ATR (regression tests)
 - **Docker: บอทเริ่มไม่ได้อีกเลยหลัง container ถูกสร้างใหม่** — `Runner` ไม่เคยปลด lock ของ DB และ lock จำ hostname ซึ่งเปลี่ยนทุกครั้งที่ container ถูกสร้างใหม่ (`make up` หลัง rebuild) → `LockError` วนไม่จบ → ปลด lock ตอนจบ, ตั้ง `hostname` คงที่ใน compose และ lock จาก **รอบบูตก่อน** ถือว่าค้าง (กัน PID ถูกใช้ซ้ำหลังรีบูตทำให้เริ่มไม่ได้)

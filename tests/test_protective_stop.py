@@ -9,6 +9,7 @@ working when the exchange refuses the stop.
 
 from __future__ import annotations
 
+import sqlite3
 import time
 
 import ccxt
@@ -119,8 +120,11 @@ class StopExchange(FakeExchange):
         for order in self.orders.values():
             if order.get("stopPrice") and order["status"] == "open" and price <= order["stopPrice"]:
                 qty = order["amount"] * fill_ratio
-                self.locked -= order["amount"]
-                self.base += order["amount"] - qty  # an expired remainder is released
+                if then == "open":
+                    self.locked -= qty  # the unfilled remainder stays locked
+                else:
+                    self.locked -= order["amount"]
+                    self.base += order["amount"] - qty  # an expired remainder is released
                 self.quote += qty * price * 0.999
                 order.update(
                     status=then if fill_ratio < 1 else "closed",
@@ -651,3 +655,63 @@ def test_fatal_stop_alert_says_what_still_protects_the_position(monkeypatch):
     r.engine.position.protective_order_id = None
     r.tick(30)
     assert "NOT protected" in r.engine.notifier.msgs[-1]
+
+
+def test_crash_during_protective_fill_booking_keeps_durable_order_for_restart(monkeypatch):
+    ex, store = StopExchange(), Store()
+    e = protected_engine(ex, store)
+    stop = enter(e, ex)
+    ex.trigger_stops(stop["stopPrice"] - 1.0)
+
+    commit = store.commit_state_and_trade
+    attempts = 0
+
+    def fail_once(items, trade):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise sqlite3.OperationalError("simulated transaction failure")
+        return commit(items, trade)
+
+    monkeypatch.setattr(store, "commit_state_and_trade", fail_once)
+    with pytest.raises(sqlite3.OperationalError, match="simulated transaction failure"):
+        e.sync_protective("t1")
+
+    # The state update and sell event must be one transaction: after the failed
+    # write, the durable position still carries the exchange client id for recovery.
+    persisted = store.get("position")
+    assert persisted["protective_order_id"] == stop["clientOrderId"]
+    assert not [t for t in store.trades() if t["side"] == "sell"]
+
+    # Simulate a process restart. The closed order is reconciled and booked once.
+    r = live_runner(ex, store, protective_stop=True)
+    r.restore()
+    assert r.engine.position is None
+    assert [t["reason"] for t in store.trades() if t["side"] == "sell"] == ["exchange_stop"]
+    assert ex.market_sells() == []
+
+
+def test_restart_reconciles_partial_fill_while_protective_stop_is_still_open():
+    ex, store = StopExchange(), Store()
+    stop = enter(protected_engine(ex, store), ex)
+    original_qty = store.get("position")["qty"]
+    ex.trigger_stops(stop["stopPrice"] - 0.5, fill_ratio=0.4, then="open")
+    ex.price = stop["stopPrice"] + 1.0  # price rebounds before the remaining position is re-protected
+
+    # The process restarts while the exchange order is still open with a partial fill.
+    r = live_runner(ex, store, protective_stop=True)
+    r.restore()
+
+    assert stop["status"] == "canceled"
+    assert r.engine.position is not None
+    (sell,) = [t for t in store.trades() if t["side"] == "sell"]
+    assert sell["reason"] == "exchange_stop"
+    assert sell["qty"] == pytest.approx(stop["amount"] * 0.4)
+    assert r.engine.position.qty == pytest.approx(original_qty - sell["qty"])
+    assert r.engine.risk.state.halted_reason is None
+    assert ex.market_sells() == []
+
+    # Startup reconciliation leaves placement until the first tick, after the wallet check.
+    r.engine.sync_protective("t1")
+    (replacement,) = ex.stop_orders("open")
+    assert replacement["amount"] == pytest.approx(int(r.engine.position.qty * 1e5) / 1e5)
