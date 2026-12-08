@@ -95,9 +95,7 @@ class Store:
 
     def _current_schema_version(self) -> str:
         try:
-            row = self.db.execute(
-                "SELECT version FROM schema_versions ORDER BY version DESC LIMIT 1"
-            ).fetchone()
+            row = self.db.execute("SELECT version FROM schema_versions ORDER BY version DESC LIMIT 1").fetchone()
         except sqlite3.OperationalError:
             # schema_versions table does not exist yet: this is a fresh/older DB.
             return "0"
@@ -120,14 +118,12 @@ class Store:
         # `now` is internally generated (ISO 8601), safe to interpolate into SQL.
         now_sql = f"'{now}'"
         with self._lock, self.db:
-            for from_v, to_v, forward_sql, rollback_sql, description in pending:
+            for from_v, to_v, forward_sql, _rollback_sql, description in pending:
                 try:
                     self.db.executescript(forward_sql.replace("?", now_sql, 1))
                 except sqlite3.Error as exc:
                     # The outer `with self.db` rolls back on exception.
-                    raise RuntimeError(
-                        f"schema migration {from_v} -> {to_v} ({description}) failed: {exc}"
-                    ) from exc
+                    raise RuntimeError(f"schema migration {from_v} -> {to_v} ({description}) failed: {exc}") from exc
 
     def rollback_to(self, to_version: str) -> None:
         """Roll the schema back to ``to_version`` by applying rollback SQL.
@@ -157,9 +153,7 @@ class Store:
                 m = by_to[v]
                 rollback_sql = m[3]
                 if rollback_sql is None:
-                    raise ValueError(
-                        f"version {m[1]} ({m[4]}) has no rollback SQL; cannot roll back past it"
-                    )
+                    raise ValueError(f"version {m[1]} ({m[4]}) has no rollback SQL; cannot roll back past it")
                 self.db.executescript(rollback_sql.replace("?", now_sql, 1))
                 self.db.execute("DELETE FROM schema_versions WHERE version=?", (m[1],))
 
