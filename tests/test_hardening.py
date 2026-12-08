@@ -2,6 +2,7 @@
 
 import sqlite3
 import textwrap
+from decimal import Decimal
 
 import ccxt
 import numpy as np
@@ -181,6 +182,90 @@ def test_max_drawdown_halt_and_resume(tmp_path):
     assert e2.risk.state.halted_reason is None
     assert s.get(RESUME_KEY) is None
     assert e2.risk.state.peak_equity == pytest.approx(1000)  # re-based to current equity
+
+
+# ---- P0/P1 exposure caps -----------------------------------------------------
+
+
+def test_max_total_exposure_cap_blocks_entries():
+    rm = RiskManager(RiskConfig(max_total_exposure_pct=50, max_concurrent_positions=10))
+    rm.state.open_positions = 1
+    rm.state.total_exposure_quote = 500.0  # 50% of 1000 equity
+    ok, why = rm.can_enter(1000.0, 0, notional_quote=100.0)
+    assert not ok and "total exposure" in why
+
+
+def test_max_order_notional_cap_blocks_large_order():
+    rm = RiskManager(RiskConfig(max_order_notional_pct=10))
+    ok, why = rm.can_enter(1000.0, 0, notional_quote=200.0)  # 20% > 10% cap
+    assert not ok and "order notional" in why
+    ok, why = rm.can_enter(1000.0, 0, notional_quote=50.0)  # 5% <= 10% cap
+    assert ok and why == "ok"
+
+
+def test_max_concurrent_positions_cap():
+    rm = RiskManager(RiskConfig(max_concurrent_positions=1))
+    rm.state.open_positions = 1
+    ok, why = rm.can_enter(1000.0, 0, notional_quote=10.0)
+    assert not ok and "max concurrent positions" in why
+
+
+def test_stale_price_rejection():
+    rm = RiskManager(RiskConfig(stale_price_max_age_s=90))
+    ok, why = rm.can_enter(1000.0, 0, notional_quote=10.0, price_age_s=120.0)
+    assert not ok and "stale" in why
+    ok, why = rm.can_enter(1000.0, 0, notional_quote=10.0, price_age_s=30.0)
+    assert ok and why == "ok"
+
+
+def test_decision_log_records_entries():
+    rm = RiskManager(RiskConfig())
+    rm.can_enter(1000.0, 0, notional_quote=50.0)
+    assert len(rm.decision_log) == 1
+    d = rm.decision_log[0]
+    assert d.decision == "entry" and d.allowed is True and d.reason == "ok"
+    assert d.notional_quote == 50.0
+
+
+# ---- fee-aware Decimal position sizing ---------------------------------------
+
+
+def test_decimal_sizing_respects_risk_budget():
+    rm = RiskManager(RiskConfig(risk_per_trade_pct=1.0, stop_loss_pct=2.0, max_position_pct=100))
+    # risk_budget = 10, cost_pct = 2 (stop only, no fee/slippage) -> max_notional = 500
+    size = rm.position_size_quote_decimal(1000.0, 1000.0, 100.0)
+    assert size == Decimal("500.00")
+
+
+def test_decimal_sizing_accounts_for_fees_and_slippage():
+    rm = RiskManager(RiskConfig(risk_per_trade_pct=1.0, stop_loss_pct=2.0, max_position_pct=100))
+    # cost_pct = 2 + 2*0.1 + 2*0.05 = 2.3 -> max_notional = 10/0.023 = 434.78
+    size = rm.position_size_quote_decimal(1000.0, 1000.0, 100.0, fee_pct=0.1, slippage_pct=0.05)
+    assert size == Decimal("434.78")
+
+
+def test_decimal_sizing_capped_by_min_notional_returns_zero_when_unaffordable():
+    rm = RiskManager(RiskConfig(risk_per_trade_pct=0.001, stop_loss_pct=2.0, max_position_pct=100))
+    # risk_budget = 0.01, cost_pct = 2 -> max_notional = 0.5, below min_notional 5.0 -> 0
+    size = rm.position_size_quote_decimal(1000.0, 1000.0, 100.0, min_notional=5.0)
+    assert size == Decimal("0")
+
+
+def test_decimal_sizing_never_unlimited():
+    rm = RiskManager(RiskConfig(risk_per_trade_pct=5.0, stop_loss_pct=0.0001))
+    size = rm.position_size_quote_decimal(1000.0, 1000.0, 100.0)
+    assert size.is_finite() and size > 0
+
+
+def test_risk_config_validates_new_limits():
+    with pytest.raises(ValueError, match="max_total_exposure_pct"):
+        RiskConfig(max_total_exposure_pct=0)
+    with pytest.raises(ValueError, match="max_order_notional_pct"):
+        RiskConfig(max_order_notional_pct=0)
+    with pytest.raises(ValueError, match="max_concurrent_positions"):
+        RiskConfig(max_concurrent_positions=0)
+    with pytest.raises(ValueError, match="stale_price_max_age_s"):
+        RiskConfig(stale_price_max_age_s=0)
 
 
 # ---- runner resilience (P1) ------------------------------------------------------
