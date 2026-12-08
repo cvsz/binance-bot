@@ -125,6 +125,12 @@ class Engine:
 
     def _halt(self, reason: str) -> None:
         self.risk.halt(reason)
+        self.risk.record_decision(
+            decision="halt",
+            allowed=False,
+            reason=reason,
+            symbol=self.symbol,
+        )
         log.error("HALTED: %s", reason)
         self.notifier.send(
             f"[{self.mode}] ⛔ HALTED {self.symbol}: {reason}\n"
@@ -193,7 +199,13 @@ class Engine:
         if pos is None:
             return
         self.position = None
-        self.risk.record_exit(self.bar_index)
+        self.risk.record_exit(self.bar_index, notional_quote=0.0)
+        self.risk.record_decision(
+            decision="exit",
+            allowed=False,
+            reason=f"{reason}: {detail}",
+            symbol=self.symbol,
+        )
         self._mark_dirty()
         self.save(
             trade={
@@ -216,7 +228,16 @@ class Engine:
         """Book a completed sell exactly once (called from the normal and recovered paths)."""
         pnl = fill.quote - pos.cost_quote * (fill.qty / pos.qty if pos.qty else 1)
         self.position = None
-        self.risk.record_exit(self.bar_index)
+        self.risk.record_exit(self.bar_index, notional_quote=fill.quote)
+        self.risk.record_decision(
+            decision="exit",
+            allowed=True,
+            reason=reason,
+            symbol=self.symbol,
+            price=fill.price,
+            notional_quote=fill.quote,
+            risk_amount_quote=pnl,
+        )
         self._mark_dirty()
         self.save(
             trade={
@@ -240,6 +261,16 @@ class Engine:
         cost = pos.cost_quote * share
         pos.qty -= fill.qty
         pos.cost_quote -= cost
+        self.risk.record_exit(self.bar_index, notional_quote=fill.quote)
+        self.risk.record_decision(
+            decision="exit",
+            allowed=True,
+            reason=reason,
+            symbol=self.symbol,
+            price=fill.price,
+            notional_quote=fill.quote,
+            risk_amount_quote=fill.quote - cost,
+        )
         self._mark_dirty()
         self.save(
             trade={
