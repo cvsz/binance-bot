@@ -153,5 +153,6 @@ def test_model_registry_register_get_and_no_silent_replace():
 
 def test_artifact_checksum_deterministic():
     from bot.brainai.model import artifact_checksum
+
     assert artifact_checksum(b"hello") == artifact_checksum(b"hello")
     assert artifact_checksum(b"hello") != artifact_checksum(b"world")
