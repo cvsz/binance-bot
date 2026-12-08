@@ -80,7 +80,7 @@ Local `make ci` equivalent (lint + format + typecheck + docs-check + secrets-che
 | ID | Requirement | Priority | Location | Test evidence | Security evidence | CI evidence | Status | Blocker |
 |---|---|---|---|---|---|---|---|---|
 | E1 | Versioned feature pipeline | P2 | `bot/brainai/features.py` `FeaturePipeline.version` | tests/test_brainai.py | — | pytest | VERIFIED | — |
-| E2 | Ensemble sizes compared (8/16/32/64/160) on identical data | P2 | `bot/brainai/ensemble.py` + experiment script | experiment in progress | — | — | PARTIAL | experiment results pending |
+| E2 | Ensemble sizes compared (8/16/32/64/160) on identical data | P2 | `bot/brainai/ensemble.py` + docs/research/ENSEMBLE_BENCHMARKS.md | like-for-like experiment (synthetic data) | — | pytest (brainai unit tests) | VERIFIED | results are synthetic/illustrative, not real-market evidence |
 | E3 | No-lookahead / no target leakage in features | P2 | `bot/brainai/features.py` (causal only) | test_feature_pipeline_causal | — | pytest | VERIFIED | — |
 | E4 | Ensemble voting (weighted, confidence, disagreement, abstention) | P2 | `bot/brainai/ensemble.py` | test_forest_confidence_and_abstain | — | pytest | VERIFIED | — |
 | E5 | Model confidence does not authorize order; RiskManager authoritative | P2 | `bot/engine.py` `can_enter` gate; BRAINAI_RESEARCH.md | — | — | — | PARTIAL | conceptually present, no live model integration |
