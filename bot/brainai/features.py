@@ -8,6 +8,7 @@ must pass only closed/complete bars.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -64,20 +65,20 @@ class FeaturePipeline:
 
 
 def _returns(close: pd.Series, period: int) -> np.ndarray:
-    return close.pct_change(period).to_numpy(dtype=float)
+    return cast(np.ndarray, close.pct_change(period).to_numpy(dtype=float))
 
 
 def _rolling_std(close: pd.Series, period: int) -> np.ndarray:
-    return close.rolling(period, min_periods=1).std().to_numpy(dtype=float)
+    return cast(np.ndarray, close.rolling(period, min_periods=1).std().to_numpy(dtype=float))
 
 
 def _momentum(close: pd.Series, period: int) -> np.ndarray:
-    return (close / close.shift(period) - 1.0).to_numpy(dtype=float)
+    return cast(np.ndarray, (close / close.shift(period) - 1.0).to_numpy(dtype=float))
 
 
 def _trend_strength(close: pd.Series, period: int) -> np.ndarray:
     sma = close.rolling(period, min_periods=1).mean()
-    return (close / sma - 1.0).to_numpy(dtype=float)
+    return cast(np.ndarray, (close / sma - 1.0).to_numpy(dtype=float))
 
 
 def _volume_imbalance(volume: pd.Series, close: pd.Series, period: int) -> np.ndarray:
@@ -86,12 +87,12 @@ def _volume_imbalance(volume: pd.Series, close: pd.Series, period: int) -> np.nd
     down_vol = volume.where(ret < 0, 0.0)
     num = up_vol.rolling(period, min_periods=1).sum() - down_vol.rolling(period, min_periods=1).sum()
     den = volume.rolling(period, min_periods=1).sum() + 1e-9
-    return (num / den).to_numpy(dtype=float)
+    return cast(np.ndarray, (num / den).to_numpy(dtype=float))
 
 
 def _spread_proxy(high: pd.Series, low: pd.Series, close: pd.Series) -> np.ndarray:
-    return ((high - low) / (close + 1e-9)).to_numpy(dtype=float)
+    return cast(np.ndarray, ((high - low) / (close + 1e-9)).to_numpy(dtype=float))
 
 
 def _liquidity_proxy(volume: pd.Series, period: int) -> np.ndarray:
-    return (volume / (volume.rolling(period, min_periods=1).mean() + 1e-9)).to_numpy(dtype=float)
+    return cast(np.ndarray, (volume / (volume.rolling(period, min_periods=1).mean() + 1e-9)).to_numpy(dtype=float))
