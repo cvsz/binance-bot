@@ -3,8 +3,9 @@ symbol: BTC/USDT          # คู่เทรด (spot เท่านั้น
 timeframe: 15m            # 1m 5m 15m 1h 4h 1d
 
 exchange:
-  name: binance           # binance (Binance global) | binanceus (Binance.US)
-                          # binanceth ยังไม่รองรับ: ccxt ไม่มีคลาสและ TH ใช้ /api/v1 (ccxt/ccxt#26585)
+  name: binance           # binance (global) | binanceus (Binance.US) | binanceth (Binance TH)
+                          # binanceth ใช้ adapter เฉพาะ HMAC, THB, เงินจริงเท่านั้น (ไม่มี testnet)
+                          # ใช้ BINANCETH_API_KEY/SECRET (หรือ BINANCE_TH_* alias) เมื่อเลือก binanceth
   testnet: true           # true = Spot Testnet (เงินปลอม) | false = เงินจริง
   protective_stop: false  # live เท่านั้น: วาง sell stop ค้างไว้บน Binance ใต้ stop ของบอท (ทำงานแม้บอทดับ)
                           # ผ่าน checklist บน Spot Testnet ก่อนใช้เงินจริง: docs/OPERATIONS.md#protective-stop

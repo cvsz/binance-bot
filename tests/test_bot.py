@@ -4,7 +4,7 @@ import pytest
 
 from bot.backtest import run_backtest
 from bot.broker import PaperBroker
-from bot.config import AppConfig, REAL_MONEY_ENV, REAL_MONEY_VALUE, check_live_allowed
+from bot.config import AppConfig, REAL_MONEY_ENV, REAL_MONEY_VALUE, api_keys, check_live_allowed
 from bot.data import drop_open_candle
 from bot.engine import Engine
 from bot.indicators import (
@@ -424,3 +424,26 @@ def test_atr_indicator_no_lookahead():
             14,
         )
         assert partial.iloc[-1] == full.iloc[i], "atr has lookahead at {i}"
+
+
+@pytest.mark.parametrize("prefix", ["BINANCETH", "BINANCE_TH"])
+def test_binance_th_api_key_prefix_and_alias(monkeypatch, prefix):
+    monkeypatch.delenv("BINANCETH_API_KEY", raising=False)
+    monkeypatch.delenv("BINANCETH_API_SECRET", raising=False)
+    monkeypatch.delenv("BINANCE_TH_API_KEY", raising=False)
+    monkeypatch.delenv("BINANCE_TH_API_SECRET", raising=False)
+    monkeypatch.setenv(f"{prefix}_API_KEY", "th-key")
+    monkeypatch.setenv(f"{prefix}_API_SECRET", "th-secret")
+
+    assert api_keys(False, "binanceth") == ("th-key", "th-secret")
+
+
+def test_binance_th_does_not_fall_back_to_global_credentials(monkeypatch):
+    monkeypatch.setenv("BINANCE_API_KEY", "global-key")
+    monkeypatch.setenv("BINANCE_API_SECRET", "global-secret")
+    monkeypatch.delenv("BINANCETH_API_KEY", raising=False)
+    monkeypatch.delenv("BINANCETH_API_SECRET", raising=False)
+    monkeypatch.delenv("BINANCE_TH_API_KEY", raising=False)
+    monkeypatch.delenv("BINANCE_TH_API_SECRET", raising=False)
+
+    assert api_keys(False, "binanceth") == (None, None)

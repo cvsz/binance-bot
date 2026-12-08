@@ -22,7 +22,7 @@
 
 Testnet key (https://testnet.binance.vision) แยกจาก key จริงโดยสิ้นเชิง
 
-ถ้าเปลี่ยน `exchange.name` เป็น `binanceus` ให้ใช้ prefix `BINANCEUS_*` แทน — ประตูความปลอดภัยเหมือนเดิมทุกประการ (ตรวจตาม venue ที่เลือก ไม่ใช่ key ของ venue อื่น) และ DB แยก suffix ให้โดยอัตโนมัติ
+ถ้าเปลี่ยน `exchange.name` เป็น `binanceus` ให้ใช้ prefix `BINANCEUS_*`; ถ้าเลือก `binanceth` ให้ใช้ `BINANCETH_*` หรือ alias `BINANCE_TH_*`. ประตูความปลอดภัยตรวจ key ตาม venue ที่เลือก และ DB แยก suffix ให้โดยอัตโนมัติ. Binance TH ไม่มี testnet และ adapter รองรับ HMAC เท่านั้น
 
 **Binance TH (`exchange.name: binanceth`)** ใช้ adapter เฉพาะ `bot/th_exchange.py` (ยิง `https://api.binance.th/api/v1` พร้อม HMAC signing) เพราะ ccxt ไม่มีคลาสรองรับ **TH ไม่มี testnet → ทุกออเดอร์เป็นเงินจริง** config จะปฏิเสธ `testnet: true` สำหรับ venue นี้ และต้องผ่านประตู `--real-money` + `BOT_CONFIRM_REAL_MONEY` เหมือน venue อื่น (ตั้งค่า `exchange.testnet: false` และใช้ `make live-real` เท่านั้น) รองรับเฉพาะ key แบบ HMAC ใน adapter นี้ (RSA/Ed25519 ยังไม่รองรับและจะ error ชัดเจน)
 
@@ -32,7 +32,7 @@ Testnet key (https://testnet.binance.vision) แยกจาก key จริง
 บอทจะส่งคำสั่งด้วยเงินจริงก็ต่อเมื่อผ่าน **ทุกข้อ**:
 
 1. `exchange.testnet: false` ใน `config.yaml`
-2. มี `BINANCE_API_KEY` และ `BINANCE_API_SECRET`
+2. มี API key/secret ตาม venue: `BINANCE_*` สำหรับ `binance`, `BINANCEUS_*` สำหรับ `binanceus`, หรือ `BINANCETH_*` / `BINANCE_TH_*` สำหรับ `binanceth`
 3. สั่งด้วย `--real-money` (หรือ `make live-real CONFIRM=YES_I_ACCEPT_THE_RISK`)
 4. `.env` มี `BOT_CONFIRM_REAL_MONEY=YES_I_ACCEPT_THE_RISK`
 
@@ -61,7 +61,7 @@ Binance มี 2 แบบ และ **บอทนี้รองรับท�
 4. ใส่ **private key** (PEM) ลงใน `BINANCE_API_SECRET` แบบมีขึ้นบรรทัดจริงใน quote (ดูตัวอย่างใน `.env.example`) — `python-dotenv` อ่าน multiline quote ได้ อย่าเขียน `\n` เป็นตัวอักษร
 5. `make perms` (`.env` ต้อง 600) → `make doctor` → เทสต์ testnet ก่อนเสมอ
 
-หลักการเดียวกันใช้กับ `BINANCE_TESTNET_*` และ `BINANCEUS_*` ได้ ประตูเงินจริง 4 ชั้นยังเหมือนเดิมทุกประการ (ดู [real-money gates](#real-money-gates))
+PEM key ใช้ได้กับ adapter ccxt ของ `binance` และ `binanceus`; Binance TH เป็น custom adapter ที่รับ HMAC เท่านั้นและไม่มี testnet. ประตูเงินจริง 4 ชั้นยังเหมือนเดิมทุกประการ (ดู [real-money gates](#real-money-gates))
 
 ## ไฟล์และ permission
 
