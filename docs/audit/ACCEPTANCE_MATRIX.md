@@ -58,22 +58,22 @@ Local `make ci` equivalent (lint + format + typecheck + docs-check + secrets-che
 | ID | Requirement | Priority | Location | Test evidence | Security evidence | CI evidence | Status | Blocker |
 |---|---|---|---|---|---|---|---|---|
 | D1 | Mandatory stop-loss never bypassed by no-sell logic | P0 | `bot/risk.py` `levels()` / `stop_loss_pct` validated | test_hardening | fail-closed | pytest | VERIFIED | — |
-| D2 | Maximum position size | P1 | `bot/risk.py` `max_position_pct` | — | — | — | PARTIAL | no dedicated test |
-| D3 | Maximum total exposure | P1 | — (not implemented) | none | — | — | NOT IMPLEMENTED | missing |
-| D4 | Maximum concurrent positions | P1 | — (single-pair by design; not explicit) | — | — | — | PARTIAL | not explicit |
-| D5 | Maximum order notional | P1 | — (not implemented) | none | — | — | NOT IMPLEMENTED | missing |
+| D2 | Maximum position size | P1 | `bot/risk.py` `max_position_pct` | test_hardening (new) | — | pytest | VERIFIED | — |
+| D3 | Maximum total exposure | P1 | `bot/risk.py` `max_total_exposure_pct` + `exposure_headroom_pct()` | test_hardening (new) | — | pytest | VERIFIED | — |
+| D4 | Maximum concurrent positions | P1 | `bot/risk.py` `max_concurrent_positions` | test_hardening (new) | — | pytest | VERIFIED | — |
+| D5 | Maximum order notional | P1 | `bot/risk.py` `max_order_notional_pct` | test_hardening (new) | — | pytest | VERIFIED | — |
 | D6 | Daily loss limit | P1 | `bot/risk.py` `max_daily_loss_pct` / `roll_day()` | test_max_drawdown_halt (daily) | — | pytest | VERIFIED | — |
 | D7 | Maximum drawdown | P1 | `bot/risk.py` `max_drawdown_halt_pct` / `observe_equity()` | test_max_drawdown_halt_and_resume | — | pytest | VERIFIED | — |
 | D8 | Cooldown periods | P1 | `bot/risk.py` `cooldown_bars` / `can_enter()` | — | — | pytest | PARTIAL | no dedicated test |
-| D9 | Stale-market-data rejection | P1 | `bot/runner.py` `step()` price_age > max_age | — | — | pytest | PARTIAL | not in RiskManager |
+| D9 | Stale-market-data rejection | P1 | `bot/risk.py` `stale_price_max_age_s` + `can_enter()` (also runner) | test_hardening (new) | — | pytest | VERIFIED | — |
 | D10 | Unknown-order-state trading halt | P0 | `bot/engine.py` `_halt()` on OrderStateUnknown | test_buy_unknown_state_halts | — | pytest | VERIFIED | — |
-| D11 | Partial-fill risk recalculation | P1 | `bot/engine.py` `_record_partial_exit()` | test_protective_stop partial fill | — | pytest | PARTIAL | no risk-recalc test |
+| D11 | Partial-fill risk recalculation | P1 | `bot/risk.py` `record_exit(notional_quote)`; engine partial-fill path | test_protective_stop partial fill | — | pytest | PARTIAL | engine not yet wired to record_exit notional |
 | D12 | Exchange precision validation | P1 | `bot/broker.py` precision helpers | — | — | pytest | PARTIAL | no risk-level test |
 | D13 | Safe shutdown | P1 | `bot/runner.py` `run()` SIGINT/SIGTERM + save | — | — | pytest | PARTIAL | no shutdown test |
 | D14 | Recovery after process restart | P1 | `bot/store.py` + `Engine.load()` | test_position_and_paper_balances_saved_atomically | — | pytest | VERIFIED | — |
-| D15 | Complete risk decision audit log | P1 | — (not implemented as structured audit log) | none | — | — | NOT IMPLEMENTED | missing |
-| D16 | Risk config validated at startup; fail closed | P0 | `bot/risk.py` `RiskConfig.__post_init__` | test_config_rejects_bad_values | fail-closed | pytest | VERIFIED | — |
-| D17 | No silent substitution of unlimited values | P0 | `bot/risk.py` finite limits | — | — | pytest | VERIFIED | — |
+| D15 | Complete risk decision audit log | P1 | `bot/risk.py` `RiskDecision` + `decision_log` + `can_enter()` logging | test_hardening decision_log (new) | — | pytest | PARTIAL | engine exits/halts not yet wired to record_decision |
+| D16 | Risk config validated at startup; fail closed | P0 | `bot/risk.py` `RiskConfig.__post_init__` | test_config_rejects_bad_values + test_hardening validates_new_limits | fail-closed | pytest | VERIFIED | — |
+| D17 | No silent substitution of unlimited values | P0 | `bot/risk.py` finite limits | test_decimal_sizing_never_unlimited | — | pytest | VERIFIED | — |
 
 ## E. BrainAI research and ensemble comparison
 
