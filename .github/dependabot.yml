@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      runtime-and-dev:
+        patterns:
+          - "*"
+    ignore:
+      # Pin dependency versions deliberately; review before upgrading.
+      - dependency-name: "ccxt"
+      - dependency-name: "pandas"
+      - dependency-name: "numpy"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
