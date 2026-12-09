@@ -93,69 +93,143 @@ class Store:
 
     # ---- schema versioning / migrations -------------------------------------
 
+    @staticmethod
+    def _parse_version(version: str) -> int:
+        try:
+            v = int(version)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"invalid schema version {version!r}: must be an integer string") from exc
+        if v < 0:
+            raise ValueError(f"invalid schema version {version!r}: must be non-negative")
+        return v
+
+    @staticmethod
+    def _split_sql(sql: str) -> list[str]:
+        """Split a SQL script into individual non-empty statements."""
+        stmts: list[str] = []
+        buf: list[str] = []
+        for line in sql.splitlines(keepends=True):
+            buf.append(line)
+            candidate = "".join(buf).strip()
+            if candidate and sqlite3.complete_statement(candidate):
+                stmts.append(candidate)
+                buf.clear()
+        trailing = "".join(buf).strip()
+        if trailing:
+            stmts.append(trailing)
+        return stmts
+
+    @classmethod
+    def _validate_migrations(cls, migrations: tuple[tuple[str, str, str, str | None, str], ...]) -> None:
+        """Validate migration chain continuity, uniqueness, and numeric ordering."""
+        seen_to: set[int] = set()
+        expected_from = 0
+        for from_v, to_v, _fwd, _rb, desc in migrations:
+            fv = cls._parse_version(from_v)
+            tv = cls._parse_version(to_v)
+            if tv <= fv:
+                raise ValueError(f"migration {from_v} -> {to_v} ({desc}) must advance version")
+            if tv in seen_to:
+                raise ValueError(f"duplicate migration target version {to_v}")
+            if fv != expected_from:
+                raise ValueError(f"disconnected migration chain: expected from_version {expected_from}, got {from_v}")
+            seen_to.add(tv)
+            expected_from = tv
+
     def _current_schema_version(self) -> str:
         try:
-            row = self.db.execute("SELECT version FROM schema_versions ORDER BY version DESC LIMIT 1").fetchone()
+            rows = self.db.execute("SELECT version FROM schema_versions").fetchall()
         except sqlite3.OperationalError:
             # schema_versions table does not exist yet: this is a fresh/older DB.
             return "0"
-        return row[0] if row else "0"
+        if not rows:
+            return "0"
+        return str(max(self._parse_version(r[0]) for r in rows))
+
+    def _exec_migration_sql(self, sql: str, now: str) -> None:
+        for stmt in self._split_sql(sql):
+            if "?" in stmt:
+                self.db.execute(stmt, (now,))
+            else:
+                self.db.execute(stmt)
 
     def _migrate(self) -> None:
-        """Apply pending schema migrations inside one transaction.
+        """Apply pending schema migrations inside one explicit transaction.
 
-        Runs every migration whose ``from_version`` matches the current version
-        and whose ``to_version`` is newer. Each migration is applied in order;
-        if any migration fails, the whole transaction is rolled back.
+        Validates migration chain continuity and SCHEMA_VERSION, then runs
+        every pending migration in numeric order. If any statement fails,
+        the entire transaction is rolled back.
         """
-        current = self._current_schema_version()
-        # Sort migrations by to_version so they are applied in order.
-        pending = [m for m in MIGRATIONS if m[1] > current]
-        pending.sort(key=lambda m: m[1])
-        if not pending:
+        self._validate_migrations(MIGRATIONS)
+        target_v = self._parse_version(SCHEMA_VERSION)
+        current_str = self._current_schema_version()
+        current_v = self._parse_version(current_str)
+        if current_v > target_v:
+            raise RuntimeError(
+                f"database schema version {current_str} is newer than supported SCHEMA_VERSION {SCHEMA_VERSION}"
+            )
+        if current_v == target_v:
             return
+        pending = sorted(
+            (m for m in MIGRATIONS if current_v < self._parse_version(m[1]) <= target_v),
+            key=lambda m: self._parse_version(m[1]),
+        )
+        if not pending or self._parse_version(pending[0][0]) != current_v:
+            raise RuntimeError(f"no contiguous migration path from {current_str} to {SCHEMA_VERSION}")
         now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S%z")
-        # `now` is internally generated (ISO 8601), safe to interpolate into SQL.
-        now_sql = f"'{now}'"
-        with self._lock, self.db:
-            for from_v, to_v, forward_sql, _rollback_sql, description in pending:
-                try:
-                    self.db.executescript(forward_sql.replace("?", now_sql, 1))
-                except sqlite3.Error as exc:
-                    # The outer `with self.db` rolls back on exception.
-                    raise RuntimeError(f"schema migration {from_v} -> {to_v} ({description}) failed: {exc}") from exc
+        with self._lock:
+            self.db.execute("BEGIN")
+            try:
+                for from_v, to_v, forward_sql, _rollback_sql, description in pending:
+                    try:
+                        self._exec_migration_sql(forward_sql, now)
+                    except sqlite3.Error as exc:
+                        raise RuntimeError(
+                            f"schema migration {from_v} -> {to_v} ({description}) failed: {exc}"
+                        ) from exc
+                self.db.commit()
+            except Exception:
+                self.db.rollback()
+                raise
 
     def rollback_to(self, to_version: str) -> None:
         """Roll the schema back to ``to_version`` by applying rollback SQL.
 
         Only migrations that declare a rollback SQL can be reversed. Raises
         ``ValueError`` when the target version is unknown or a needed rollback
-        is missing. Runs inside a single transaction.
+        is missing. Runs inside a single explicit transaction.
         """
-        current = self._current_schema_version()
-        if to_version >= current:
-            raise ValueError(f"target {to_version} is not below current {current}")
-        # Build the chain of migrations to undo: from current down to to_version.
-        by_to = {m[1]: m for m in MIGRATIONS}
-        versions: list[str] = []
-        v = current
-        while v > to_version:
+        self._validate_migrations(MIGRATIONS)
+        target_v = self._parse_version(to_version)
+        current_str = self._current_schema_version()
+        current_v = self._parse_version(current_str)
+        if target_v >= current_v:
+            raise ValueError(f"target {to_version} is not below current {current_str}")
+        by_to = {self._parse_version(m[1]): m for m in MIGRATIONS}
+        versions: list[int] = []
+        v = current_v
+        while v > target_v:
             if v not in by_to:
                 raise ValueError(f"no migration record for version {v}; cannot roll back")
             versions.append(v)
-            # find the from_version of the migration that produced v
-            m = by_to[v]
-            v = m[0]
+            v = self._parse_version(by_to[v][0])
+        if v != target_v:
+            raise ValueError(f"cannot roll back cleanly to {to_version}; chain lands on {v}")
         now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S%z")
-        now_sql = f"'{now}'"
-        with self._lock, self.db:
-            for v in versions:
-                m = by_to[v]
-                rollback_sql = m[3]
-                if rollback_sql is None:
-                    raise ValueError(f"version {m[1]} ({m[4]}) has no rollback SQL; cannot roll back past it")
-                self.db.executescript(rollback_sql.replace("?", now_sql, 1))
-                self.db.execute("DELETE FROM schema_versions WHERE version=?", (m[1],))
+        with self._lock:
+            self.db.execute("BEGIN")
+            try:
+                for ver in versions:
+                    m = by_to[ver]
+                    rollback_sql = m[3]
+                    if rollback_sql is None:
+                        raise ValueError(f"version {m[1]} ({m[4]}) has no rollback SQL; cannot roll back past it")
+                    self._exec_migration_sql(rollback_sql, now)
+                    self.db.execute("DELETE FROM schema_versions WHERE version=?", (m[1],))
+                self.db.commit()
+            except Exception:
+                self.db.rollback()
+                raise
 
     def close(self) -> None:
         """Release the process-level lock and close the database."""
