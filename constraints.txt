@@ -36,6 +36,6 @@ ruff==0.17.7
 typing_extensions==4.16.0
 tzdata==2026.6
 urllib3==2.8.0
-uvloop==0.24.0
+uvloop==0.22.1
 yarl==1.25.1
 zlib-ng==1.0.0
