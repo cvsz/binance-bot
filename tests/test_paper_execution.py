@@ -38,9 +38,7 @@ def test_buy_walks_ask_book_and_includes_fee():
         bids=(BookLevel(99.0, 10.0),),
         asks=(BookLevel(100.0, 1.0), BookLevel(101.0, 2.0)),
     )
-    result = PaperExecutionSimulator(fee_bps=10).execute(
-        _order(quantity=3.0), [snapshot], now_ms=1_000
-    )
+    result = PaperExecutionSimulator(fee_bps=10).execute(_order(quantity=3.0), [snapshot], now_ms=1_000)
     assert result.status == "filled"
     assert result.filled_quantity == pytest.approx(3.0)
     assert result.gross_quote == pytest.approx(302.0)
