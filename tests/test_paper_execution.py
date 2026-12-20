@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from bot.paper_execution import (
@@ -170,3 +172,84 @@ def test_consumption_tracks_actual_level_after_an_exhausted_level():
     assert first.average_price == pytest.approx(100.0)
     assert second.average_price == pytest.approx(101.0)
     assert third.status == "rejected"
+
+
+def test_sqlite_ledger_restores_terminal_result_and_consumed_depth(tmp_path):
+    db_path = tmp_path / "paper-ledger.db"
+    snapshot = _book(1_000, qty=5.0)
+    request = _order("persisted-order", quantity=3.0)
+
+    first_sim = PaperExecutionSimulator(db_path=db_path)
+    first = first_sim.execute(request, [snapshot], now_ms=1_000)
+    first_sim.close()
+    assert first.status == "filled"
+
+    restarted = PaperExecutionSimulator(db_path=db_path)
+    repeated = restarted.execute(request, [snapshot], now_ms=1_000)
+    assert repeated == first
+    second = restarted.execute(_order("after-restart", quantity=3.0), [snapshot], now_ms=1_000)
+    assert second.status == "partially_filled"
+    assert second.filled_quantity == pytest.approx(2.0)
+    restarted.close()
+
+
+def test_sqlite_ledger_restores_pending_request_for_later_execution(tmp_path):
+    db_path = tmp_path / "pending-ledger.db"
+    request = _order("pending-persisted", quantity=2.0, latency_ms=200)
+    first_sim = PaperExecutionSimulator(db_path=db_path)
+    pending = first_sim.execute(request, [_book(1_100)], now_ms=1_100)
+    first_sim.close()
+    assert pending.status == "pending"
+
+    restarted = PaperExecutionSimulator(db_path=db_path)
+    filled = restarted.execute(request, [_book(1_200)], now_ms=1_200)
+    assert filled.status == "filled"
+    restarted.close()
+
+
+def test_sqlite_ledger_rejects_configuration_mismatch(tmp_path):
+    db_path = tmp_path / "config-ledger.db"
+    simulator = PaperExecutionSimulator(db_path=db_path, fee_bps=10)
+    simulator.close()
+    with pytest.raises(RuntimeError, match="corrupt or incompatible"):
+        PaperExecutionSimulator(db_path=db_path, fee_bps=20)
+
+
+def test_sqlite_ledger_rejects_future_schema_version(tmp_path):
+    db_path = tmp_path / "future-ledger.db"
+    connection = sqlite3.connect(db_path)
+    connection.execute("PRAGMA user_version=99")
+    connection.close()
+    with pytest.raises(RuntimeError, match="newer than supported"):
+        PaperExecutionSimulator(db_path=db_path)
+
+
+def test_sqlite_ledger_failure_rolls_back_order_and_depth_atomically(tmp_path):
+    db_path = tmp_path / "atomic-ledger.db"
+    setup = PaperExecutionSimulator(db_path=db_path)
+    setup.close()
+    connection = sqlite3.connect(db_path)
+    connection.execute(
+        "CREATE TRIGGER reject_simulator_order BEFORE INSERT ON simulator_orders "
+        "BEGIN SELECT RAISE(ABORT, 'injected ledger failure'); END"
+    )
+    connection.commit()
+    connection.close()
+
+    simulator = PaperExecutionSimulator(db_path=db_path)
+    request = _order("atomic-order", quantity=2.0)
+    with pytest.raises(sqlite3.IntegrityError, match="injected ledger failure"):
+        simulator.execute(request, [_book(1_000)], now_ms=1_000)
+    simulator.close()
+
+    connection = sqlite3.connect(db_path)
+    assert connection.execute("SELECT COUNT(*) FROM simulator_orders").fetchone()[0] == 0
+    assert connection.execute("SELECT COUNT(*) FROM simulator_depth").fetchone()[0] == 0
+    connection.execute("DROP TRIGGER reject_simulator_order")
+    connection.commit()
+    connection.close()
+
+    retry = PaperExecutionSimulator(db_path=db_path)
+    result = retry.execute(request, [_book(1_000)], now_ms=1_000)
+    assert result.status == "filled"
+    retry.close()
