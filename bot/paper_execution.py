@@ -147,8 +147,16 @@ class PaperExecutionSimulator:
         if request.submitted_at_ms - request.market_data_timestamp_ms > self.max_market_data_age_ms:
             return self._store(
                 ExecutionResult(
-                    request.client_order_id, "rejected", 0.0, request.quantity,
-                    None, 0.0, 0.0, 0.0, None, "stale_market_data"
+                    request.client_order_id,
+                    "rejected",
+                    0.0,
+                    request.quantity,
+                    None,
+                    0.0,
+                    0.0,
+                    0.0,
+                    None,
+                    "stale_market_data",
                 )
             )
 
@@ -196,8 +204,16 @@ class PaperExecutionSimulator:
             reason = "insufficient_executable_liquidity"
             return self._store(
                 ExecutionResult(
-                    request.client_order_id, "rejected", 0.0, request.quantity,
-                    None, 0.0, 0.0, 0.0, snapshot.timestamp_ms, reason
+                    request.client_order_id,
+                    "rejected",
+                    0.0,
+                    request.quantity,
+                    None,
+                    0.0,
+                    0.0,
+                    0.0,
+                    snapshot.timestamp_ms,
+                    reason,
                 )
             )
 
