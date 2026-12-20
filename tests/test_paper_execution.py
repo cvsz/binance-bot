@@ -144,6 +144,8 @@ def test_market_snapshot_requires_sorted_books():
             asks=(BookLevel(102.0, 1.0), BookLevel(101.0, 1.0)),
         )
 
+
+
 def test_consumption_tracks_actual_level_after_an_exhausted_level():
     sim = PaperExecutionSimulator()
     snapshot = MarketSnapshot(
