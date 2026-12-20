@@ -2,8 +2,7 @@
 
 Statuses: `VERIFIED` (reproducible evidence) | `COMPLETED` (implemented, evidence pending) | `PARTIAL` | `BLOCKED` | `PROPOSED` | `NOT IMPLEMENTED`.
 
-Baseline: `main` HEAD `68f0f273729b7ecba726171f770d2025e009eda6`. GitHub CI run 47976688173 (success) on exact head.
-Local `make ci` equivalent (lint + format + typecheck + docs-check + secrets-check + pytest): all pass.
+Baseline checked 2026-12-20: `main` HEAD `899d95681b65c97791cf42484de4ef785db981e0`. Exact-main CI run 48140718911 and CodeQL run 48140718864 succeeded on this SHA. Branch-protection endpoint currently returns HTTP 403 to the connected GitHub integration; do not infer current enforcement from historical audit entries. Re-run `make ci` in the repository checkout for local verification.
 
 ## A. Canonical main governance
 
@@ -63,7 +62,7 @@ Local `make ci` equivalent (lint + format + typecheck + docs-check + secrets-che
 | D4 | Maximum concurrent positions | P1 | `bot/risk.py` `max_concurrent_positions` | test_hardening (new) | — | pytest | VERIFIED | — |
 | D5 | Maximum order notional | P1 | `bot/risk.py` `max_order_notional_pct` | test_hardening (new) | — | pytest | VERIFIED | — |
 | D6 | Daily loss limit | P1 | `bot/risk.py` `max_daily_loss_pct` / `roll_day()` | test_max_drawdown_halt (daily) | — | pytest | VERIFIED | — |
-| D7 | Maximum drawdown | P1 | `bot/risk.py` `max_drawdown_halt_pct` / `observe_equity()` | test_max_drawdown_halt_and_resume | — | pytest | VERIFIED | — |
+| D7 | Maximum drawdown | P0 | `bot/risk.py` `max_drawdown_halt_pct` / `observe_equity()` | test_max_drawdown_halt_and_resume | fail-closed when configured | pytest | PARTIAL | `max_drawdown_halt_pct` defaults to `null`; operator must set an approved threshold before enabling trading |
 | D8 | Cooldown periods | P1 | `bot/risk.py` `cooldown_bars` / `can_enter()` | — | — | pytest | PARTIAL | no dedicated test |
 | D9 | Stale-market-data rejection | P1 | `bot/risk.py` `stale_price_max_age_s` + `can_enter()` (also runner) | test_hardening (new) | — | pytest | VERIFIED | — |
 | D10 | Unknown-order-state trading halt | P0 | `bot/engine.py` `_halt()` on OrderStateUnknown | test_buy_unknown_state_halts | — | pytest | VERIFIED | — |
@@ -80,20 +79,20 @@ Local `make ci` equivalent (lint + format + typecheck + docs-check + secrets-che
 | ID | Requirement | Priority | Location | Test evidence | Security evidence | CI evidence | Status | Blocker |
 |---|---|---|---|---|---|---|---|---|
 | E1 | Versioned feature pipeline | P2 | `bot/brainai/features.py` `FeaturePipeline.version` | tests/test_brainai.py | — | pytest | VERIFIED | — |
-| E2 | Ensemble sizes compared (8/16/32/64/160) on identical data | P2 | `bot/brainai/ensemble.py` + docs/research/ENSEMBLE_BENCHMARKS.md | like-for-like experiment (synthetic data) | — | pytest (brainai unit tests) | VERIFIED | results are synthetic/illustrative, not real-market evidence |
-| E3 | No-lookahead / no target leakage in features | P2 | `bot/brainai/features.py` (causal only) | test_feature_pipeline_causal | — | pytest | VERIFIED | — |
-| E4 | Ensemble voting (weighted, confidence, disagreement, abstention) | P2 | `bot/brainai/ensemble.py` | test_forest_confidence_and_abstain | — | pytest | VERIFIED | — |
+| E2 | Ensemble sizes compared (8/16/32/64/160) on identical data | P2 | `bot/brainai/ensemble.py` + docs/research/ENSEMBLE_BENCHMARKS.md | synthetic-data comparison only | — | pytest (brainai unit tests) | PARTIAL | no Binance market-data walk-forward/OOS comparison; 160-tree target is not accepted as superior |
+| E3 | No-lookahead / no target leakage in features | P2 | `bot/brainai/features.py` (causal only) | test_feature_pipeline_causal_no_lookahead currently checks output shape/version only | — | pytest | PARTIAL | add perturbation/causality tests proving future bars cannot change prior feature rows |
+| E4 | Ensemble voting (weighted, confidence, disagreement, abstention) | P2 | `bot/brainai/ensemble.py` | test_forest_confidence_and_abstain | — | pytest | PARTIAL | current aggregation is an unweighted mean; confidence is a disagreement heuristic, not calibrated probability; weighted voting not implemented |
 | E5 | Model confidence does not authorize order; RiskManager authoritative | P2 | `bot/engine.py` `can_enter` gate; BRAINAI_RESEARCH.md | — | — | — | PARTIAL | conceptually present, no live model integration |
 | E6 | Model versioning (ID, version, dataset, schema, windows, hyperparams, metrics, checksum, timestamp) | P2 | `bot/brainai/model.py` `ModelRecord`/`ModelRegistry` | test_model_registry_* | — | pytest | VERIFIED | — |
-| E7 | Chronological splits, walk-forward, OOS, purged/embargoed | P2 | `bot/brainai/evaluation.py` `walk_forward_evaluate` | test_walk_forward_evaluate | — | pytest | VERIFIED | — |
+| E7 | Chronological splits, walk-forward, OOS, purged/embargoed | P2 | `bot/brainai/evaluation.py` `walk_forward_evaluate` | chronological walk-forward test | — | pytest | PARTIAL | no purging/embargo implementation; no real-market locked holdout evidence |
 | E8 | Multiple-testing correction, bootstrap CIs, calibration, regime analysis | P2 | `bot/brainai/evaluation.py` `bootstrap_ci`; `bot/ledger.py` FDR | test_bootstrap_ci_bounds | — | pytest | PARTIAL | bootstrap CI present; calibration/regime not implemented |
 
 ## F. Fair value and expected-value analysis
 
 | ID | Requirement | Priority | Location | Test evidence | Security evidence | CI evidence | Status | Blocker |
 |---|---|---|---|---|---|---|---|---|
-| F1 | Fair Value / Expected Gross / Expected Net / EV after fees/spread/slippage/liquidity/impact/latency/partials/cancellation | P2 | — | none | — | — | NOT IMPLEMENTED | missing |
-| F2 | Reject trades when expected net value <= 0 or uncertainty too high | P2 | — | none | — | — | NOT IMPLEMENTED | missing |
+| F1 | Fair Value / Expected Gross / Expected Net / EV after fees/spread/slippage/liquidity/impact/latency/partials/cancellation | P2 | `bot/expected_value.py` (PR #37) | offline deterministic cost/fill/liquidity tests | — | pending exact-head CI | PARTIAL | gross edge/fair value and execution-cost estimates are external; no order-path integration or observed calibration |
+| F2 | Reject trades when expected net value <= 0 or uncertainty too high | P2 | `bot/expected_value.py` (PR #37) | rejects non-positive net edge and no-fill inputs | — | pending exact-head CI | PARTIAL | research helper only; not wired to Engine and no calibrated uncertainty bound |
 | F3 | Realistic executable prices, not theoretical mid | P2 | — | none | — | — | NOT IMPLEMENTED | missing |
 | F4 | No profitability claims from training data | P2 | docs | README/RESEARCH disclaimers | — | — | PARTIAL | disclaimers present |
 
