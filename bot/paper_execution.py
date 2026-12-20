@@ -130,7 +130,6 @@ class PaperExecutionSimulator:
         if db_path is not None:
             self._open_ledger(db_path)
 
-
     def _open_ledger(self, db_path: str | Path) -> None:
         path = str(db_path)
         if path != ":memory:":
