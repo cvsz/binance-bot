@@ -152,3 +152,58 @@ def walk_forward_evaluate(
         start += step
         fold += 1
     return folds
+
+
+@dataclass
+class ConformalIntervalCalibrator:
+    """Split-conformal absolute-residual intervals for regression predictions.
+
+    Fit only on a dedicated calibration split. Coverage is marginal under
+    exchangeability; it is not a per-prediction probability or a guarantee
+    under arbitrary market-regime shifts.
+    """
+
+    alpha: float = 0.1
+    quantile_: float | None = None
+    n_calibration_: int = 0
+
+    def __post_init__(self) -> None:
+        if not np.isfinite(self.alpha) or not 0.0 < self.alpha < 1.0:
+            raise ValueError("alpha must be finite and in (0, 1)")
+
+    def fit(self, y_true: np.ndarray, y_pred: np.ndarray) -> ConformalIntervalCalibrator:
+        actual = np.asarray(y_true, dtype=float).ravel()
+        predicted = np.asarray(y_pred, dtype=float).ravel()
+        if actual.size == 0 or actual.shape != predicted.shape:
+            raise ValueError("calibration targets and predictions must have matching non-empty shapes")
+        if not np.isfinite(actual).all() or not np.isfinite(predicted).all():
+            raise ValueError("calibration targets and predictions must be finite")
+        residuals = np.abs(actual - predicted)
+        rank = int(np.ceil((residuals.size + 1) * (1.0 - self.alpha)))
+        if rank > residuals.size:
+            self.quantile_ = float("inf")
+        else:
+            self.quantile_ = float(np.partition(residuals, rank - 1)[rank - 1])
+        self.n_calibration_ = int(residuals.size)
+        return self
+
+    def predict_interval(self, y_pred: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        if self.quantile_ is None:
+            raise ValueError("calibrator is not fitted")
+        predicted = np.asarray(y_pred, dtype=float)
+        if not np.isfinite(predicted).all():
+            raise ValueError("predictions must be finite")
+        return predicted - self.quantile_, predicted + self.quantile_
+
+    @staticmethod
+    def empirical_coverage(y_true: np.ndarray, lower: np.ndarray, upper: np.ndarray) -> float:
+        actual = np.asarray(y_true, dtype=float)
+        lo = np.asarray(lower, dtype=float)
+        hi = np.asarray(upper, dtype=float)
+        if actual.shape != lo.shape or actual.shape != hi.shape or actual.size == 0:
+            raise ValueError("targets and interval bounds must have matching non-empty shapes")
+        if not np.isfinite(actual).all() or np.isnan(lo).any() or np.isnan(hi).any():
+            raise ValueError("targets must be finite and interval bounds cannot contain NaN")
+        if np.any(lo > hi):
+            raise ValueError("lower interval bounds must not exceed upper bounds")
+        return float(np.mean((actual >= lo) & (actual <= hi)))
