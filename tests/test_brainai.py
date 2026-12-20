@@ -250,7 +250,7 @@ def test_walk_forward_evaluate_rejects_overlapping_embargo_step():
 
     X = np.arange(80, dtype=float).reshape(40, 2)
     y = np.arange(40, dtype=float)
-    with pytest.raises(ValueError, match="test_bars \\+ embargo_bars"):
+    with pytest.raises(ValueError, match=r"test_bars \\+ embargo_bars"):
         walk_forward_evaluate(
             RandomForestRegressor,
             X,
