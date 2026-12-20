@@ -7,7 +7,7 @@ authorize any order; the RiskManager remains authoritative.
 """
 
 from .ensemble import EnsembleResult, RandomForestRegressor
-from .evaluation import RegressionMetrics, bootstrap_ci, directional_accuracy, regression_metrics, walk_forward_evaluate
+from .evaluation import ConformalIntervalCalibrator, RegressionMetrics, bootstrap_ci, directional_accuracy, regression_metrics, walk_forward_evaluate
 from .features import FeaturePipeline
 from .model import ModelRecord, ModelRegistry, artifact_checksum, now_iso
 from .tree import DecisionTreeRegressor
@@ -18,6 +18,7 @@ __all__ = [
     "EnsembleResult",
     "FeaturePipeline",
     "RegressionMetrics",
+    "ConformalIntervalCalibrator",
     "regression_metrics",
     "bootstrap_ci",
     "directional_accuracy",
