@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from bot.backtest import run_backtest
+from bot.backtest import compute_stats, run_backtest
 from bot.broker import PaperBroker
 from bot.config import AppConfig, REAL_MONEY_ENV, REAL_MONEY_VALUE, api_keys, check_live_allowed
 from bot.data import drop_open_candle
@@ -447,3 +447,29 @@ def test_binance_th_does_not_fall_back_to_global_credentials(monkeypatch):
     monkeypatch.delenv("BINANCE_TH_API_SECRET", raising=False)
 
     assert api_keys(False, "binanceth") == (None, None)
+
+
+def test_backtest_stats_include_sortino_and_net_expectancy():
+    df = synthetic(10)
+    equity = pd.Series(
+        [1000, 1010, 1000, 1020, 1005, 1030, 1010, 1025, 1000, 1040],
+        index=df.index,
+        dtype=float,
+    )
+    trades = [
+        {"side": "sell", "pnl_quote": 10.0, "reason": "take_profit"},
+        {"side": "sell", "pnl_quote": -4.0, "reason": "stop_loss"},
+    ]
+    stats = compute_stats(equity, trades, df, 1000.0)
+    assert stats["expectancy_quote"] == pytest.approx(3.0)
+    assert stats["avg_trade_pnl"] == pytest.approx(3.0)
+    assert stats["sortino"] is not None
+    assert np.isfinite(stats["sortino"])
+
+
+def test_backtest_sortino_is_undefined_without_downside_returns():
+    df = synthetic(5)
+    equity = pd.Series([1000, 1010, 1020, 1030, 1040], index=df.index, dtype=float)
+    stats = compute_stats(equity, [], df, 1000.0)
+    assert stats["sortino"] is None
+    assert stats["expectancy_quote"] == 0.0
