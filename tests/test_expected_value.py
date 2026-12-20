@@ -33,18 +33,14 @@ def test_expected_value_nets_all_round_trip_costs():
 
 
 def test_fill_probability_and_partial_fill_scale_expected_value():
-    result = evaluate_expected_value(
-        _inputs(fill_probability=0.5, expected_fill_fraction=0.4)
-    )
+    result = evaluate_expected_value(_inputs(fill_probability=0.5, expected_fill_fraction=0.4))
     assert result.expected_fill_quote == pytest.approx(200.0)
     assert result.expected_net_quote == pytest.approx(0.6)
     assert result.expected_net_bps == pytest.approx(6.0)
 
 
 def test_executable_liquidity_caps_partial_fill():
-    result = evaluate_expected_value(
-        _inputs(expected_fill_fraction=1.0, executable_liquidity_quote=250.0)
-    )
+    result = evaluate_expected_value(_inputs(expected_fill_fraction=1.0, executable_liquidity_quote=250.0))
     assert result.effective_fill_fraction == pytest.approx(0.25)
     assert result.expected_fill_quote == pytest.approx(250.0)
     assert result.expected_net_quote == pytest.approx(0.75)
@@ -57,9 +53,7 @@ def test_non_positive_net_edge_is_rejected_after_costs():
 
 
 def test_cancellation_cost_and_minimum_edge_are_in_expected_value():
-    result = evaluate_expected_value(
-        _inputs(cancellation_cost_quote=1.0, minimum_net_bps=25.0)
-    )
+    result = evaluate_expected_value(_inputs(cancellation_cost_quote=1.0, minimum_net_bps=25.0))
     assert result.expected_net_quote == pytest.approx(2.0)
     assert result.expected_net_bps == pytest.approx(20.0)
     assert result.allowed is False
