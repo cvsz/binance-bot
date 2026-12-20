@@ -166,7 +166,8 @@ class PaperExecutionSimulator:
 
         eligible_at = request.submitted_at_ms + request.latency_ms
         eligible = [
-            snapshot for snapshot in ordered
+            snapshot
+            for snapshot in ordered
             if eligible_at <= snapshot.timestamp_ms <= now_ms
             and (request.expires_at_ms is None or snapshot.timestamp_ms <= request.expires_at_ms)
         ]
@@ -179,8 +180,16 @@ class PaperExecutionSimulator:
                 reason = "waiting_for_latency_or_market_snapshot"
             return self._store(
                 ExecutionResult(
-                    request.client_order_id, status, 0.0, request.quantity,
-                    None, 0.0, 0.0, 0.0, None, reason
+                    request.client_order_id,
+                    status,
+                    0.0,
+                    request.quantity,
+                    None,
+                    0.0,
+                    0.0,
+                    0.0,
+                    None,
+                    reason,
                 )
             )
 
