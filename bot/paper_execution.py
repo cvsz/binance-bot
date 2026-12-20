@@ -6,8 +6,12 @@ persistence and recovery contracts have been independently reviewed.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+import json
 import math
+from pathlib import Path
+import sqlite3
+import threading
 from typing import Literal
 
 
@@ -94,8 +98,9 @@ class PaperExecutionSimulator:
     """Replay marketable orders against timestamped books with deterministic fills.
 
     Liquidity is consumed within this simulator instance to prevent multiple
-    orders from reusing the same displayed depth. Idempotency is in-memory
-    only; durable order journaling/recovery is intentionally not claimed.
+    orders from reusing the same displayed depth. When db_path is provided,
+    request/result/depth state is committed atomically to a versioned SQLite
+    ledger so terminal results and pending requests survive process restart.
     """
 
     def __init__(
@@ -104,6 +109,7 @@ class PaperExecutionSimulator:
         fee_bps: float = 10.0,
         max_participation_rate: float = 1.0,
         max_market_data_age_ms: int = 3_000,
+        db_path: str | Path | None = None,
     ) -> None:
         fee = float(fee_bps)
         participation = float(max_participation_rate)
@@ -119,8 +125,146 @@ class PaperExecutionSimulator:
         self._requests: dict[str, OrderRequest] = {}
         self._results: dict[str, ExecutionResult] = {}
         self._consumed: dict[tuple[int, Side, int, float, float], float] = {}
+        self._lock = threading.RLock()
+        self._db: sqlite3.Connection | None = None
+        if db_path is not None:
+            self._open_ledger(db_path)
+
+
+    def _open_ledger(self, db_path: str | Path) -> None:
+        path = str(db_path)
+        if path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(path, timeout=30.0, isolation_level=None, check_same_thread=False)
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("PRAGMA foreign_keys=ON")
+            version = int(db.execute("PRAGMA user_version").fetchone()[0])
+            if version > 1:
+                raise RuntimeError(f"paper execution ledger schema {version} is newer than supported schema 1")
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("CREATE TABLE IF NOT EXISTS simulator_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS simulator_orders ("
+                "client_order_id TEXT PRIMARY KEY, request_json TEXT NOT NULL, "
+                "result_json TEXT NOT NULL, status TEXT NOT NULL)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS simulator_depth ("
+                "snapshot_ts INTEGER NOT NULL, side TEXT NOT NULL, level_index INTEGER NOT NULL, "
+                "price REAL NOT NULL, quantity REAL NOT NULL, consumed REAL NOT NULL, "
+                "PRIMARY KEY(snapshot_ts, side, level_index, price, quantity))"
+            )
+            db.execute("PRAGMA user_version=1")
+            db.commit()
+            self._db = db
+            self._load_ledger()
+        except Exception:
+            if db.in_transaction:
+                db.rollback()
+            db.close()
+            self._db = None
+            raise
+
+    def _config_json(self) -> str:
+        return json.dumps(
+            {
+                "fee_bps": self.fee_bps,
+                "max_participation_rate": self.max_participation_rate,
+                "max_market_data_age_ms": self.max_market_data_age_ms,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+
+    def _load_ledger(self) -> None:
+        if self._db is None:
+            return
+        try:
+            row = self._db.execute("SELECT value FROM simulator_meta WHERE key='config'").fetchone()
+            config = self._config_json()
+            if row is not None and row[0] != config:
+                raise RuntimeError("paper execution ledger configuration does not match this simulator")
+            if row is None:
+                self._db.execute("INSERT INTO simulator_meta(key, value) VALUES('config', ?)", (config,))
+            for order_id, request_json, result_json in self._db.execute(
+                "SELECT client_order_id, request_json, result_json FROM simulator_orders"
+            ):
+                request = OrderRequest(**json.loads(request_json))
+                result = ExecutionResult(**json.loads(result_json))
+                if request.client_order_id != order_id or result.client_order_id != order_id:
+                    raise ValueError("order ledger key mismatch")
+                self._requests[order_id] = request
+                self._results[order_id] = result
+            for ts, side, index, price, quantity, consumed in self._db.execute(
+                "SELECT snapshot_ts, side, level_index, price, quantity, consumed FROM simulator_depth"
+            ):
+                if side not in ("buy", "sell"):
+                    raise ValueError("invalid side in depth ledger")
+                self._consumed[(int(ts), side, int(index), float(price), float(quantity))] = float(consumed)
+        except Exception as exc:
+            raise RuntimeError("paper execution ledger is corrupt or incompatible") from exc
+
+    def _persist_ledger(self, order_id: str) -> None:
+        if self._db is None:
+            return
+        request = self._requests[order_id]
+        result = self._results[order_id]
+        request_json = json.dumps(asdict(request), sort_keys=True, separators=(",", ":"), allow_nan=False)
+        result_json = json.dumps(asdict(result), sort_keys=True, separators=(",", ":"), allow_nan=False)
+        db = self._db
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            db.execute(
+                "INSERT INTO simulator_orders(client_order_id, request_json, result_json, status) "
+                "VALUES(?, ?, ?, ?) ON CONFLICT(client_order_id) DO UPDATE SET "
+                "request_json=excluded.request_json, result_json=excluded.result_json, status=excluded.status",
+                (order_id, request_json, result_json, result.status),
+            )
+            db.execute("DELETE FROM simulator_depth")
+            db.executemany(
+                "INSERT INTO simulator_depth(snapshot_ts, side, level_index, price, quantity, consumed) "
+                "VALUES(?, ?, ?, ?, ?, ?)",
+                [
+                    (ts, side, index, price, quantity, consumed)
+                    for (ts, side, index, price, quantity), consumed in self._consumed.items()
+                ],
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
+    def close(self) -> None:
+        """Close the optional SQLite ledger after all calls have completed."""
+        with self._lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
 
     def execute(
+        self,
+        request: OrderRequest,
+        snapshots: tuple[MarketSnapshot, ...] | list[MarketSnapshot],
+        *,
+        now_ms: int,
+    ) -> ExecutionResult:
+        """Serialize execution and roll back in-memory state if ledger commit fails."""
+        with self._lock:
+            requests_before = self._requests.copy()
+            results_before = self._results.copy()
+            consumed_before = self._consumed.copy()
+            try:
+                return self._execute_unlocked(request, snapshots, now_ms=now_ms)
+            except Exception:
+                self._requests = requests_before
+                self._results = results_before
+                self._consumed = consumed_before
+                raise
+
+    def _execute_unlocked(
         self,
         request: OrderRequest,
         snapshots: tuple[MarketSnapshot, ...] | list[MarketSnapshot],
@@ -254,4 +398,5 @@ class PaperExecutionSimulator:
 
     def _store(self, result: ExecutionResult) -> ExecutionResult:
         self._results[result.client_order_id] = result
+        self._persist_ledger(result.client_order_id)
         return result
