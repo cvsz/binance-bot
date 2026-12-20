@@ -51,3 +51,6 @@ jobs:
 
       - name: Run pytest
         run: python -m pytest
+
+      - name: Build Docker image
+        run: docker build --pull --tag binance-bot:ci .
