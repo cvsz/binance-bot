@@ -43,6 +43,7 @@ def _order(
         allow_partial=allow_partial,
     )
 
+
 def test_buy_walks_ask_book_and_includes_fee():
     snapshot = MarketSnapshot(
         timestamp_ms=1_000,
