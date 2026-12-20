@@ -228,3 +228,24 @@ def test_legacy_database_upgrade_preserves_existing_data(tmp_path: Path) -> None
         assert store.db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     finally:
         store.close()
+
+
+def test_sqlite_connect_failure_releases_process_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeLock:
+        released = False
+
+        def release(self) -> None:
+            self.released = True
+
+    lock = FakeLock()
+
+    def fail_connect(*args, **kwargs):
+        raise sqlite3.OperationalError("injected connect failure")
+
+    monkeypatch.setattr(store_mod.Lock, "acquire", lambda _path: lock)
+    monkeypatch.setattr(store_mod.sqlite3, "connect", fail_connect)
+
+    with pytest.raises(sqlite3.OperationalError, match="injected connect failure"):
+        Store(tmp_path / "connect-failure.db")
+
+    assert lock.released is True
