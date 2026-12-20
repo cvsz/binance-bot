@@ -57,8 +57,6 @@ class Store:
             lock_path = str(path) + ".lock"
             self._file_lock = Lock.acquire(lock_path)
         self.db = sqlite3.connect(str(path), check_same_thread=False, timeout=10)
-        if path != ":memory:":
-            self.db.execute("PRAGMA journal_mode=WAL")  # dashboard can read while the bot writes
         try:
             if path != ":memory:":
                 self.db.execute("PRAGMA journal_mode=WAL")
