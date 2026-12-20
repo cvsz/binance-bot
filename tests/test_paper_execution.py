@@ -9,6 +9,7 @@ from bot.paper_execution import (
     MarketSnapshot,
     OrderRequest,
     PaperExecutionSimulator,
+    Side,
 )
 
 
@@ -20,17 +21,27 @@ def _book(ts: int, *, bid: float = 99.0, ask: float = 101.0, qty: float = 5.0):
     )
 
 
-def _order(order_id: str = "order-1", **kwargs):
-    values = {
-        "client_order_id": order_id,
-        "side": "buy",
-        "quantity": 3.0,
-        "submitted_at_ms": 1_000,
-        "market_data_timestamp_ms": 1_000,
-    }
-    values.update(kwargs)
-    return OrderRequest(**values)
-
+def _order(
+    order_id: str = "order-1",
+    *,
+    side: Side = "buy",
+    quantity: float = 3.0,
+    submitted_at_ms: int = 1_000,
+    market_data_timestamp_ms: int = 1_000,
+    latency_ms: int = 0,
+    expires_at_ms: int | None = None,
+    allow_partial: bool = True,
+) -> OrderRequest:
+    return OrderRequest(
+        client_order_id=order_id,
+        side=side,
+        quantity=quantity,
+        submitted_at_ms=submitted_at_ms,
+        market_data_timestamp_ms=market_data_timestamp_ms,
+        latency_ms=latency_ms,
+        expires_at_ms=expires_at_ms,
+        allow_partial=allow_partial,
+    )
 
 def test_buy_walks_ask_book_and_includes_fee():
     snapshot = MarketSnapshot(
