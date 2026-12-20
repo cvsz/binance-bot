@@ -179,14 +179,14 @@ class PaperExecutionSimulator:
         snapshot = eligible[0]
         levels = snapshot.asks if request.side == "buy" else snapshot.bids
         remaining = request.quantity
-        fills: list[tuple[float, float]] = []
+        fills: list[tuple[int, float, float]] = []
         for index, level in enumerate(levels):
             key = (snapshot.timestamp_ms, request.side, index, level.price, level.quantity)
             capacity = level.quantity * self.max_participation_rate
             available = max(0.0, capacity - self._consumed.get(key, 0.0))
             take = min(remaining, available)
             if take > 0:
-                fills.append((take, level.price))
+                fills.append((index, take, level.price))
                 remaining -= take
             if remaining <= 1e-12:
                 break
@@ -201,11 +201,11 @@ class PaperExecutionSimulator:
                 )
             )
 
-        gross_quote = sum(quantity * price for quantity, price in fills)
+        gross_quote = sum(quantity * price for _index, quantity, price in fills)
         fee_quote = gross_quote * self.fee_bps / 10_000.0
         average_price = gross_quote / filled
         net_quote = gross_quote + fee_quote if request.side == "buy" else gross_quote - fee_quote
-        for index, (quantity, _price) in enumerate(fills):
+        for index, quantity, _price in fills:
             level = levels[index]
             key = (snapshot.timestamp_ms, request.side, index, level.price, level.quantity)
             self._consumed[key] = self._consumed.get(key, 0.0) + quantity
