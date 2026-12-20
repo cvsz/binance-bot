@@ -15,6 +15,7 @@ __all__ = [
     "RegressionMetrics",
     "bootstrap_ci",
     "directional_accuracy",
+    "ConformalIntervalCalibrator",
 ]
 
 
