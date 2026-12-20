@@ -145,3 +145,17 @@ def test_market_snapshot_requires_sorted_books():
             bids=(BookLevel(99.0, 1.0),),
             asks=(BookLevel(102.0, 1.0), BookLevel(101.0, 1.0)),
         )
+
+def test_consumption_tracks_actual_level_after_an_exhausted_level():
+    sim = PaperExecutionSimulator()
+    snapshot = MarketSnapshot(
+        timestamp_ms=1_000,
+        bids=(BookLevel(99.0, 5.0),),
+        asks=(BookLevel(100.0, 1.0), BookLevel(101.0, 1.0)),
+    )
+    first = sim.execute(_order("first", quantity=1.0), [snapshot], now_ms=1_000)
+    second = sim.execute(_order("second", quantity=1.0), [snapshot], now_ms=1_000)
+    third = sim.execute(_order("third", quantity=1.0), [snapshot], now_ms=1_000)
+    assert first.average_price == pytest.approx(100.0)
+    assert second.average_price == pytest.approx(101.0)
+    assert third.status == "rejected"
