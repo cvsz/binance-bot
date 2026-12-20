@@ -122,6 +122,22 @@ def test_stop_loss_triggers():
     assert sell["reason"] == "stop_loss" and sell["pnl_quote"] < 0
 
 
+def test_mandatory_stop_loss_is_independent_of_hold_signal():
+    e = make_engine(stop_loss_pct=2, take_profit_pct=None, cooldown_bars=0)
+    e.on_signal("2025-01-01 00:00", BUY, 100)
+    assert e.position is not None
+
+    # A strategy HOLD / no-sell decision cannot disable the independent price-risk check.
+    e.on_signal("2025-01-01 00:15", HOLD, 97.5)
+    assert e.position is not None
+    e.on_price("2025-01-01 00:15", low=97.5, high=100)
+
+    assert e.position is None
+    sell = e.store.trades()[-1]
+    assert sell["side"] == "sell"
+    assert sell["reason"] == "stop_loss"
+
+
 def test_gap_below_stop_fills_at_open():
     e = make_engine(stop_loss_pct=2, take_profit_pct=None)
     e.on_signal("2025-01-01 00:00", BUY, 100)
