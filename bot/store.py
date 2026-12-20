@@ -56,19 +56,20 @@ class Store:
             # Process-level lock: prevents two bot instances from writing the same DB.
             lock_path = str(path) + ".lock"
             self._file_lock = Lock.acquire(lock_path)
-        self.db = sqlite3.connect(str(path), check_same_thread=False, timeout=10)
+        from contextlib import suppress
+
         try:
+            self.db = sqlite3.connect(str(path), check_same_thread=False, timeout=10)
             if path != ":memory:":
                 self.db.execute("PRAGMA journal_mode=WAL")
             self._migrate()
         except BaseException:
-            # A failed constructor must not leak the connection or process lock.
-            from contextlib import suppress
-
-            with suppress(sqlite3.Error):
-                self.db.rollback()
-            with suppress(sqlite3.Error):
-                self.db.close()
+            # A failed constructor must not leak a partially opened connection or process lock.
+            if hasattr(self, "db"):
+                with suppress(sqlite3.Error):
+                    self.db.rollback()
+                with suppress(sqlite3.Error):
+                    self.db.close()
             if self._file_lock is not None:
                 with suppress(Exception):
                     self._file_lock.release()
