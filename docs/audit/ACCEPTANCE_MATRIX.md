@@ -94,6 +94,7 @@ Baseline checked 2026-12-20: `main` HEAD `899d95681b65c97791cf42484de4ef785db981
 | F1 | Fair Value / Expected Gross / Expected Net / EV after fees/spread/slippage/liquidity/impact/latency/partials/cancellation | P2 | `bot/expected_value.py` (PR #37) | offline deterministic cost/fill/liquidity tests | — | pending exact-head CI | PARTIAL | gross edge/fair value and execution-cost estimates are external; no order-path integration or observed calibration |
 | F2 | Reject trades when expected net value <= 0 or uncertainty too high | P2 | `bot/expected_value.py` (PR #37) | rejects non-positive net edge and no-fill inputs | — | pending exact-head CI | PARTIAL | research helper only; not wired to Engine and no calibrated uncertainty bound |
 | F3 | Realistic executable prices, not theoretical mid | P2 | — | none | — | — | NOT IMPLEMENTED | missing |
+| F4 | Prediction-market UP/DOWN adapter and pairing hypotheses | P3 | separate adapter (not Spot Engine) | no implementation/evidence | — | — | NOT IMPLEMENTED | five-minute expiry, dual-side accumulation, ~21s pairing and ~67% pair rate remain unverified hypotheses; no mixing with Binance Spot behavior |
 | F4 | No profitability claims from training data | P2 | docs | README/RESEARCH disclaimers | — | — | PARTIAL | disclaimers present |
 
 ## G. Backtesting validity
