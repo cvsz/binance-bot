@@ -167,7 +167,7 @@ def test_forest_validation_weighted_voting_is_normalized_and_used():
     assert np.all(weights >= 0)
     assert np.sum(weights) == pytest.approx(1.0)
     row = X[210]
-    tree_predictions = np.array([tree.predict(row)[0] for tree in forest.trees])
+    tree_predictions = np.array([tree.predict(row.reshape(1, -1))[0] for tree in forest.trees])
     result = forest.predict_with_confidence(row)
     assert result.prediction == pytest.approx(float(np.dot(tree_predictions, weights)))
     assert result.n_trees == 12
