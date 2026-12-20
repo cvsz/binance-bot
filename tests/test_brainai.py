@@ -208,3 +208,55 @@ def test_conformal_interval_requires_fit_and_validates_coverage_inputs():
     ) == pytest.approx(1.0)
     with pytest.raises(ValueError, match="matching non-empty"):
         calibrator.empirical_coverage(np.array([1.0]), np.array([]), np.array([2.0]))
+
+
+def test_walk_forward_evaluate_applies_purge_and_embargo_gaps():
+    from bot.brainai import walk_forward_evaluate
+
+    X = np.arange(80, dtype=float).reshape(40, 2)
+    y = np.arange(40, dtype=float)
+
+    class MeanModel:
+        def __init__(self, seed=0):
+            self.value = 0.0
+
+        def fit(self, features, targets):
+            self.value = float(np.mean(targets))
+            return self
+
+        def predict(self, features):
+            return np.full(features.shape[0], self.value)
+
+    folds = walk_forward_evaluate(
+        MeanModel,
+        X,
+        y,
+        train_bars=10,
+        test_bars=4,
+        purge_bars=2,
+        embargo_bars=3,
+    )
+    assert folds
+    assert folds[0]["train_end"] == 10
+    assert folds[0]["test_start"] == 12
+    assert folds[0]["test_end"] == 16
+    assert folds[0]["purge_bars"] == 2
+    assert folds[0]["embargo_bars"] == 3
+    assert folds[1]["test_start"] - folds[0]["test_end"] == 3
+
+
+def test_walk_forward_evaluate_rejects_overlapping_embargo_step():
+    from bot.brainai import walk_forward_evaluate
+
+    X = np.arange(80, dtype=float).reshape(40, 2)
+    y = np.arange(40, dtype=float)
+    with pytest.raises(ValueError, match="test_bars \\+ embargo_bars"):
+        walk_forward_evaluate(
+            RandomForestRegressor,
+            X,
+            y,
+            train_bars=10,
+            test_bars=4,
+            step=5,
+            embargo_bars=3,
+        )
