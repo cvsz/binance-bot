@@ -156,3 +156,55 @@ def test_artifact_checksum_deterministic():
 
     assert artifact_checksum(b"hello") == artifact_checksum(b"hello")
     assert artifact_checksum(b"hello") != artifact_checksum(b"world")
+
+
+def test_forest_validation_weighted_voting_is_normalized_and_used():
+    X, y = _make_regression_data(seed=31, n=260, n_features=6)
+    forest = RandomForestRegressor(n_trees=12, max_depth=4, seed=17).fit(X[:160], y[:160])
+    weights = forest.calibrate_weights(X[160:210], y[160:210])
+    assert weights.shape == (12,)
+    assert np.isfinite(weights).all()
+    assert np.all(weights >= 0)
+    assert np.sum(weights) == pytest.approx(1.0)
+    row = X[210]
+    tree_predictions = np.array([tree.predict(row)[0] for tree in forest.trees])
+    result = forest.predict_with_confidence(row)
+    assert result.prediction == pytest.approx(float(np.dot(tree_predictions, weights)))
+    assert result.n_trees == 12
+
+
+def test_forest_weight_calibration_rejects_invalid_validation_data():
+    X, y = _make_regression_data(seed=32, n=100, n_features=6)
+    forest = RandomForestRegressor(n_trees=4, seed=2).fit(X[:60], y[:60])
+    with pytest.raises(ValueError, match="matching non-empty"):
+        forest.calibrate_weights(X[60:70], y[60:69])
+    with pytest.raises(ValueError, match="epsilon"):
+        forest.calibrate_weights(X[60:70], y[60:70], epsilon=0.0)
+
+
+def test_conformal_interval_calibrator_uses_finite_sample_quantile():
+    from bot.brainai import ConformalIntervalCalibrator
+
+    calibrator = ConformalIntervalCalibrator(alpha=0.2).fit(
+        np.array([1.0, 2.0, 3.0, 4.0, 5.0]),
+        np.zeros(5),
+    )
+    assert calibrator.quantile_ == pytest.approx(5.0)
+    lower, upper = calibrator.predict_interval(np.array([10.0, -10.0]))
+    assert np.allclose(lower, np.array([5.0, -15.0]))
+    assert np.allclose(upper, np.array([15.0, -5.0]))
+    assert calibrator.n_calibration_ == 5
+
+
+def test_conformal_interval_requires_fit_and_validates_coverage_inputs():
+    from bot.brainai import ConformalIntervalCalibrator
+
+    calibrator = ConformalIntervalCalibrator(alpha=0.1)
+    with pytest.raises(ValueError, match="not fitted"):
+        calibrator.predict_interval(np.array([1.0]))
+    calibrator.fit(np.array([1.0, 2.0, 3.0]), np.array([1.0, 2.0, 3.0]))
+    assert calibrator.empirical_coverage(
+        np.array([1.0, 2.0]), np.array([0.0, 2.0]), np.array([1.0, 3.0])
+    ) == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="matching non-empty"):
+        calibrator.empirical_coverage(np.array([1.0]), np.array([]), np.array([2.0]))
