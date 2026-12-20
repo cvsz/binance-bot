@@ -214,9 +214,16 @@ class PaperExecutionSimulator:
         reason = "filled" if status == "filled" else "partial_fill_remaining_cancelled"
         return self._store(
             ExecutionResult(
-                request.client_order_id, status, filled, max(0.0, remaining),
-                average_price, gross_quote, fee_quote, net_quote,
-                snapshot.timestamp_ms, reason
+                request.client_order_id,
+                status,
+                filled,
+                max(0.0, remaining),
+                average_price,
+                gross_quote,
+                fee_quote,
+                net_quote,
+                snapshot.timestamp_ms,
+                reason,
             )
         )
 
