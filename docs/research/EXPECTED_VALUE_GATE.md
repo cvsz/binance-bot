@@ -42,3 +42,11 @@ The decision is allowed only when expected net bps is strictly greater than `min
 python -m pytest tests/test_expected_value.py
 make ci
 ```
+
+## Prediction-market boundary (separate research adapter)
+
+Prediction-market UP/DOWN contracts, five-minute expiry, dual-side accumulation, approximately 21-second pairing and approximately 67% pair rate are **unverified hypotheses**, not Binance Spot behavior or established results.
+
+If researched, these require a separate adapter and ledger with contract-specific settlement, expiry resolution, order states, pair matching, partial fills, fees and liquidity. They must not be represented as Binance Spot symbols or routed through the Spot Engine/Broker/RiskManager as if they were spot assets.
+
+No prediction-market adapter, strategy, or empirical pairing dataset is implemented in this repository baseline. Do not enable accumulation or infer profitability from the stated pairing figures.
