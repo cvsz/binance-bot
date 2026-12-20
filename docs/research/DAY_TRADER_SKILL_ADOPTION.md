@@ -4,7 +4,7 @@
 **Target:** `cvsz/binance-bot`  
 **Canonical integration branch:** `main`  
 **External project:** [Jakeschincariol/day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill)  
-**External ref reviewed:** `main` tree `3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd`  
+**External commit reviewed:** `3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd` (main)  
 **License:** MIT (Copyright 2026 Jake Schincariol)
 
 ## Decision
@@ -116,7 +116,7 @@ Each item requires a focused PR targeting `main`, regression tests, CI/security 
 
 ## Provenance and license
 
-Reviewed upstream tree: `3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd`. Upstream license file is MIT, copyright Jake Schincariol (2026). This assessment contains analysis and newly authored recommendations; no upstream source files have been copied. If source code is later adapted, retain the upstream copyright and MIT license notice in the distribution and record the exact upstream commit and modified files.
+Reviewed upstream commit: `3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd` (tree `100eb4c32bd61365a822c40a77861a121ec8aa74`). GitHub commit verification reports `verified: false`; treat the upstream source as unsigned/unverified provenance and independently inspect all imported code. Upstream license file is MIT, copyright Jake Schincariol (2026). This assessment contains analysis and newly authored recommendations; no upstream source files have been copied. If source code is later adapted, retain the upstream copyright and MIT license notice in the distribution and record the exact upstream commit and modified files.
 
 ## Verification limitations
 
