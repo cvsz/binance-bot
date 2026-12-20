@@ -76,3 +76,6 @@
 5. Confidence from tree disagreement remains heuristic. Conformal intervals provide marginal coverage only under exchangeability; neither authorizes an order or replaces RiskManager.
 
 Weighted aggregation and interval calibration are research tools only. No market-data performance claim is made until a reproducible Binance walk-forward/OOS evaluation is recorded.
+
+
+Walk-forward supports explicit `purge_bars` between the training window and test window, and `embargo_bars` between consecutive test windows. Set purge at least to the forward-label horizon. The embargo is a chronological gap between test windows; earlier test observations may enter later rolling training windows only after they are historical. Final locked holdout and regime-shift testing are still required.
