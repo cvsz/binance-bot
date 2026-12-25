@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-import bot.store as store_mod
+from bot import store as store_mod
 from bot.store import Store
 
 
