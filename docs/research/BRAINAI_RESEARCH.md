@@ -32,9 +32,9 @@
 - バギング決定木アンサンブル (`RandomForestRegressor`)。
 - 木数: 構成可 (比較対象: 8 / 16 / 32 / 64 / 160 本)。
 - 各ブートストラップ標本 + ランダム特徴量部分集合で木を構築。
-- 予測: 木ごとの予測の平均。
-- 信頼度: 木間の一致度から導出 (意見の相違が小さいほど高い)。
-- 棄却 (abstention): 予測の標準偏差が閾値を超えた場合、予測を棄却。
+- 予測: 既定では等重み平均。別 calibration split 上の MAE から逆誤差重みを学習し、weighted mean/variance を利用可能 (`calibrate_weights`)。
+- 不เห็นด้วย/abstention: weighted disagreement ใช้ตัดสิน abstain ตาม threshold ที่กำหนด
+- `confidence` ยังคงเป็น disagreement heuristic **ไม่ใช่ calibrated probability** และห้ามใช้เป็น order authorization
 
 ### 3. モデルバージョン管理 (`bot/brainai/model.py`)
 
@@ -53,6 +53,7 @@
 - サンプル外 (out-of-sample) 評価
 - 指標: MSE, MAE, RMSE, R², 方向性精度 (directional accuracy)
 - ブートストラップ信頼区間 (`bootstrap_ci`)
+- Split-conformal absolute-residual prediction intervals (`ConformalIntervalCalibrator`): fit ด้วย calibration split แยกจาก train และ final holdout; ให้ marginal coverage ภายใต้ exchangeability ไม่ใช่ per-trade probability และไม่รับประกันเมื่อ regime shift
 - 複数比較補正の検討 (Benjamini–Hochberg は `bot/ledger.py` で既に提供)
 
 ## アンサンブルサイズ比較
@@ -65,3 +66,16 @@
 
 - 実データ (Binance 公開 klines) を用いた検証は別途実施が必要。
 - 本研究の結果は収益性を保証するものではない。RiskManager のストップロス・露出制限は独立して強制される。
+
+## Weighted calibration protocol
+
+1. Fit tree models only on the training window.
+2. Use a separate chronological calibration window to call `calibrate_weights`; do not use final holdout/test outcomes to derive weights.
+3. Fit `ConformalIntervalCalibrator` on a separate calibration set of predictions and outcomes; report calibration sample size, alpha, quantile and empirical coverage.
+4. Evaluate once on a locked chronological holdout. Refit/recalibrate only under a documented model-version change.
+5. Confidence from tree disagreement remains heuristic. Conformal intervals provide marginal coverage only under exchangeability; neither authorizes an order or replaces RiskManager.
+
+Weighted aggregation and interval calibration are research tools only. No market-data performance claim is made until a reproducible Binance walk-forward/OOS evaluation is recorded.
+
+
+Walk-forward supports explicit `purge_bars` between the training window and test window, and `embargo_bars` between consecutive test windows. Set purge at least to the forward-label horizon. The embargo is a chronological gap between test windows; earlier test observations may enter later rolling training windows only after they are historical. Final locked holdout and regime-shift testing are still required.

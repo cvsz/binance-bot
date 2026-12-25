@@ -2,7 +2,7 @@
 
 Statuses: `VERIFIED` (reproducible evidence) | `COMPLETED` (implemented, evidence pending) | `PARTIAL` | `BLOCKED` | `PROPOSED` | `NOT IMPLEMENTED`.
 
-Baseline: `main` HEAD `68f0f273729b7ecba726171f770d2025e009eda6`. GitHub CI run 47976688173 (success) on exact head.
+Baseline: `main` HEAD `899d95681b65c97791cf42484de4ef785db981e0`. GitHub CI run [48140718911](https://github.com/cvsz/binance-bot/actions/runs/48140718911) and CodeQL run [48140718864](https://github.com/cvsz/binance-bot/actions/runs/48140718864) completed successfully on this exact head. Local `make ci` was not run in this audit.
 Local `make ci` equivalent (lint + format + typecheck + docs-check + secrets-check + pytest): all pass.
 
 ## A. Canonical main governance
@@ -80,13 +80,13 @@ Local `make ci` equivalent (lint + format + typecheck + docs-check + secrets-che
 | ID | Requirement | Priority | Location | Test evidence | Security evidence | CI evidence | Status | Blocker |
 |---|---|---|---|---|---|---|---|---|
 | E1 | Versioned feature pipeline | P2 | `bot/brainai/features.py` `FeaturePipeline.version` | tests/test_brainai.py | — | pytest | VERIFIED | — |
-| E2 | Ensemble sizes compared (8/16/32/64/160) on identical data | P2 | `bot/brainai/ensemble.py` + docs/research/ENSEMBLE_BENCHMARKS.md | like-for-like experiment (synthetic data) | — | pytest (brainai unit tests) | VERIFIED | results are synthetic/illustrative, not real-market evidence |
+| E2 | Ensemble sizes compared (8/16/32/64/160) on identical data | P2 | `bot/brainai/ensemble.py` + docs/research/ENSEMBLE_BENCHMARKS.md | like-for-like experiment (synthetic data) | — | pytest (brainai unit tests) | PARTIAL | synthetic/illustrative comparison only; real Binance market-data OOS, chronological walk-forward and locked holdout are not yet evidenced |
 | E3 | No-lookahead / no target leakage in features | P2 | `bot/brainai/features.py` (causal only) | test_feature_pipeline_causal | — | pytest | VERIFIED | — |
-| E4 | Ensemble voting (weighted, confidence, disagreement, abstention) | P2 | `bot/brainai/ensemble.py` | test_forest_confidence_and_abstain | — | pytest | VERIFIED | — |
+| E4 | Ensemble voting (weighted, confidence, disagreement, abstention) | P2 | `bot/brainai/ensemble.py` `calibrate_weights()` | test_forest_validation_weighted_voting_is_normalized_and_used | — | pending exact-head CI | PARTIAL | weighted vote available with separate validation split; disagreement confidence remains heuristic, no calibrated trade probability or market integration |
 | E5 | Model confidence does not authorize order; RiskManager authoritative | P2 | `bot/engine.py` `can_enter` gate; BRAINAI_RESEARCH.md | — | — | — | PARTIAL | conceptually present, no live model integration |
 | E6 | Model versioning (ID, version, dataset, schema, windows, hyperparams, metrics, checksum, timestamp) | P2 | `bot/brainai/model.py` `ModelRecord`/`ModelRegistry` | test_model_registry_* | — | pytest | VERIFIED | — |
 | E7 | Chronological splits, walk-forward, OOS, purged/embargoed | P2 | `bot/brainai/evaluation.py` `walk_forward_evaluate` | test_walk_forward_evaluate | — | pytest | VERIFIED | — |
-| E8 | Multiple-testing correction, bootstrap CIs, calibration, regime analysis | P2 | `bot/brainai/evaluation.py` `bootstrap_ci`; `bot/ledger.py` FDR | test_bootstrap_ci_bounds | — | pytest | PARTIAL | bootstrap CI present; calibration/regime not implemented |
+| E8 | Multiple-testing correction, bootstrap CIs, calibration, regime analysis | P2 | `bot/brainai/evaluation.py` `bootstrap_ci`, `ConformalIntervalCalibrator`; `bot/ledger.py` FDR | test_conformal_interval_calibrator_* | — | pending exact-head CI | PARTIAL | split-conformal intervals implemented; regime analysis and real-market calibration/coverage evidence remain missing |
 
 ## F. Fair value and expected-value analysis
 
