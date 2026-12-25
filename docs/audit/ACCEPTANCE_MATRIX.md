@@ -2,7 +2,7 @@
 
 Statuses: `VERIFIED` (reproducible evidence) | `COMPLETED` (implemented, evidence pending) | `PARTIAL` | `BLOCKED` | `PROPOSED` | `NOT IMPLEMENTED`.
 
-Baseline: `main` HEAD `68f0f273729b7ecba726171f770d2025e009eda6`. GitHub CI run 47976688173 (success) on exact head.
+Baseline: `main` HEAD `899d95681b65c97791cf42484de4ef785db981e0`. GitHub CI run [48140718911](https://github.com/cvsz/binance-bot/actions/runs/48140718911) and CodeQL run [48140718864](https://github.com/cvsz/binance-bot/actions/runs/48140718864) completed successfully on this exact head. Local `make ci` was not run in this audit.
 Local `make ci` equivalent (lint + format + typecheck + docs-check + secrets-check + pytest): all pass.
 
 ## A. Canonical main governance
