@@ -5,7 +5,6 @@
 ## [Unreleased] — branch `audit/hardening`
 
 ### Added
-- **Expected Value execution gate (research-only)**: คำนวณ expected net quote/bps หลังค่าธรรมเนียม spread slippage market impact latency fill probability partial fills และ liquidity cap; ปฏิเสธ non-positive/uncertain fills และไม่เชื่อมกับ order path หรือแทน RiskManager.
 - **Stop สำรองบน exchange** (`exchange.protective_stop`, `exchange.protective_stop_buffer_pct`; **live เท่านั้น, ปิดเป็นค่าเริ่มต้น**): หลังซื้อวาง `STOP_LOSS` แบบ market-trigger ค้างไว้บน Binance (ไม่ใช้ `STOP_LOSS_LIMIT` เพราะอาจไม่ fill เมื่อราคา gap) ใต้ stop ของบอท ให้ไม้มี stop ขณะบอทดับ — ยกเลิกก่อนบอทขายเอง, บันทึก fill ที่ stop ขายให้ (`exchange_stop`, ไม่ขายซ้ำ, ค่าธรรมเนียมจาก trade list), ย้ายตาม trailing, วางใหม่ถ้าถูกยกเลิกนอกบอท, เหรียญที่ถูก lock ไม่ถูกมองว่าหายตอนรีสตาร์ท, client id บันทึกก่อนส่ง (crash กลางการส่งไม่ทำให้หลงสถานะ), ข้อความ `STOPPED - fatal error` บอกว่าไม้ยังมี stop บน Binance หรือไม่; 24 tests รวม request shape กับ `ccxt.binance` จริงแบบ offline — **ต้องผ่าน checklist บน Spot Testnet ก่อนใช้เงินจริง** ([OPERATIONS.md](docs/OPERATIONS.md#protective-stop), [RISK.md](docs/RISK.md#protective-stop))
 - **รัน 24/7 ด้วย systemd** (`deploy/systemd/binance-bot@.service`, `make service-install|service-status|service-logs|service-stop|service-uninstall`): `Type=notify` + `WatchdogSec=300` (บอทส่ง READY/WATCHDOG/STOPPING ผ่าน `bot/watchdog.py`, ลูปที่ค้างถูก restart), restart ทุก 30 วินาทีไม่จำกัด, ไม่ restart เมื่อ exit 2/3, ไม่มีทางใช้เงินจริง; เอกสาร WSL2 (systemd, `instanceIdleTimeout`, เริ่มหลังบูต) ใน [OPERATIONS.md](docs/OPERATIONS.md#systemd)
 - `research gates --notify` / `make research NOTIFY=1`: ส่งสรุปผลการวิจัยทาง Telegram (morning brief)
@@ -14,6 +13,7 @@
 - **Locked holdout** (`--holdout-from`, `make research-holdout`): ตัดช่วงท้ายออกจากทุก gate และเปิดดูได้ครั้งเดียวต่อกลยุทธ์/เหรียญ/timeframe (ครั้งถัดไปต้อง `--force` และถูกบันทึก)
 - **Binance TH adapter** (`bot/th_exchange.py`): signing HMAC + `/api/v1` + order/balance/klines ผ่าน `LiveBroker` ได้เลย; `exchange.name: binanceth` ใช้ได้จริง (**เงินจริงเท่านั้น** ไม่มี testnet, `testnet: true` ถูกปฏิเสธ) พร้อม 8 offline tests + integration test
 - `api_keys()` รองรับ alias ชื่อตัวแปร `BINANCE_TH_*` / `BINANCE_US_*` ที่ใช้ใน `.env` ของคุณ ( venue ยังเลือก host เดิม; ประตูเงินจริงไม่เปลี่ยน ) และ `make doctor` โชว์ชื่อทั้ง 2 แบบ
+- **Expected Value execution gate (research-only)**: คำนวณ expected net quote/bps หลังค่าธรรมเนียม spread slippage market impact latency fill probability partial fills และ liquidity cap; ปฏิเสธ non-positive/uncertain fills และไม่เชื่อมกับ order path หรือแทน RiskManager.
 - `make public-data`: โหลด klines จาก Binance Data Collection พร้อมตรวจ SHA-256, แปลง µs→ms และเขียน CSV ให้ `make backtest CSV=…` ใช้ได้เลย (ไม่แตะ Engine/backtest)
 - รองรับ API key แบบ Self-generated (Ed25519/RSA): ใส่ PEM private key ใน `*_API_SECRET` ได้เลย (ccxt ตรวจจับอัตโนมัติ) พร้อมคำแนะนำใน `docs/SECURITY.md` และตัวอย่าง `.env.example`
 - Venue abstraction (`bot/venues.py`): รองรับ `binance` และ `binanceus` แยก key prefix/DB suffix; `binanceth` ถูกปฏิเสธพร้อมเหตุผล (ccxt ไม่มีคลาส, TH ใช้ `/api/v1`)
