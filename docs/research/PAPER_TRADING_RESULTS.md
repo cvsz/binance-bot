@@ -2,7 +2,7 @@
 
 本ドキュメントは、実際の公開バイナンス市場データを用いたペーパートレーディングの**実経過証拠**を記録する場所です。
 
-## 現状: 14日間の経過証拠は未取得 (BLOCKED)
+## 現状: simulator と 14 日間の経過証拠は未取得 (BLOCKED)
 
 | 項目 | 状態 | 理由 |
 |---|---|---|
@@ -10,6 +10,20 @@
 | 実際のペーパートレーディング実行 | 未実施 | 本セッション内では 14 日間の実経過を確保できない |
 | 14 日間のタイムスタンプ付き記録 | 未取得 | 実時間を要するため、1 セッションで達成不可 |
 | 結果の捏造 | **禁止** | 経過証拠なしに完了と主張しない |
+
+
+### ตรวจสอบ implementation ปัจจุบัน
+
+| Capability | Source evidence | Status |
+|---|---|---|
+| Public market data | Runner fetches OHLCV from exchange market-data client | Implemented; runtime evidence pending |
+| Fee and slippage | PaperBroker applies fixed percentage fee/slippage | Implemented, simplified |
+| Partial fills / order book liquidity | PaperBroker mutates balances immediately for full quantity | NOT IMPLEMENTED |
+| Latency / cancellation / rejection | No simulated order lifecycle in PaperBroker | NOT IMPLEMENTED |
+| Unknown simulated order recovery | No simulator order ledger/client-order reconciliation | NOT IMPLEMENTED |
+| 14-day evidence | No timestamped run record | BLOCKED |
+
+PaperBroker ปัจจุบันยังไม่ใช่ realistic execution simulator ตาม H6; ห้ามเริ่มนับ 14-day acceptance ว่าครบ จนกว่าจะมี simulator ที่ผ่าน tests และใช้ใน paper mode จริง
 
 ### 必要な作業 (オペレーター実行)
 

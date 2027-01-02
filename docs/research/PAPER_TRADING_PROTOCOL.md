@@ -13,7 +13,7 @@
 
 ## 対象モード
 
-`python run.py paper` (モード: `paper`)。`bot/broker.py:PaperBroker` が手数料・スリッページを模擬し、約定・拒否・部分約定・キャンセル・遅延・注文回復・プロセス再開・リスク停止をシミュレートします。
+`python run.py paper` (モード: `paper`) ใช้ public market data ผ่าน exchange market-data client และ `bot/broker.py:PaperBroker` จำลองการซื้อ/ขายแบบ fill ทันทีเต็มจำนวน พร้อม fee และ slippage คงที่เท่านั้น ไม่ส่งคำสั่งไป exchange และไม่ใช้ API credentials สำหรับการส่งคำสั่ง
 
 ## 設定
 
