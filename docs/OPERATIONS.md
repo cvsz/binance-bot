@@ -205,6 +205,18 @@ make stop MODE=live            # หรือ make down สำหรับ Docke
 - Docker: กลับมาเองเมื่อ Docker daemon เริ่ม
 - tmux: `make start MODE=…` ใหม่ แล้ว `make status` ตรวจไม้ที่เปิด
 
+## SQLite schema migrations
+
+ฐานข้อมูล SQLite มี schema version แยกจาก application version และจะตรวจ/ย้าย schema ตอนเปิด Store ในโหมดเขียน:
+
+- Migration chain ต้องต่อเนื่องและเลขเวอร์ชันต้องเพิ่มขึ้น; schema ที่ใหม่กว่า binary ปัจจุบันจะถูกปฏิเสธแบบ fail-closed
+- DDL/DML ของ migration และการบันทึก schema version ทำใน transaction เดียว; เมื่อ statement ใดล้มเหลวจะ rollback ทั้งชุด
+- ฐานข้อมูล legacy ที่ไม่มี version table จะถูกตรวจ schema เดิมและย้ายแบบรักษาข้อมูล; migration ไม่ได้ลบ trade/state/equity history
+- constructor ที่ migration ล้มเหลวต้องปิด connection และปลด process lock เพื่อให้ operator แก้ไข/กู้คืนได้
+- rollback_to() ใช้ได้เฉพาะ migration ที่มี rollback SQL; migration ที่ไม่มี rollback จะปฏิเสธ ไม่พยายามย้อน schema แบบเดา
+
+ก่อน deploy migration บนข้อมูลจริง: หยุด writer, ทำ make backup, ตรวจ backup ด้วย PRAGMA integrity_check, ทดสอบ restore ลงสำเนาแยก, แล้วจึงเปิดเวอร์ชันใหม่ การทดสอบอัตโนมัติไม่ทดแทนการ restore drill บน environment จริง
+
 ## Backup และกู้คืน
 
 ```bash
