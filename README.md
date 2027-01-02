@@ -5,6 +5,8 @@
 > ⚠️ **คำเตือน**: การเทรดคริปโตมีความเสี่ยงสูง บอทนี้ **ไม่รับประกันกำไร** ผล backtest ในอดีตไม่ได้บอกอนาคต
 > เริ่มที่ `backtest` → `paper` → `live` (testnet) ก่อนจะคิดใช้เงินจริง และใช้เงินที่เสียได้เท่านั้น
 
+- **Expected Value research gate** (`bot/expected_value.py`): คำนวณ expected net edge หลัง fee, spread, slippage, market impact, latency, fill probability, partial fills และ liquidity cap; เป็น research-only และไม่เชื่อม order execution ([specification](docs/research/EXPECTED_VALUE_GATE.md)).
+
 ## ทำอะไรได้บ้าง
 
 | โหมด | ราคา | เงิน | คำสั่ง |

@@ -22,6 +22,7 @@ make dashboard      # http://localhost:8080
 | [CONFIGURATION.md](CONFIGURATION.md) | ทุกค่าใน `config.yaml` และ `.env` พร้อมกฎ validation | ตั้งค่าบอท |
 | [RISK.md](RISK.md) | ขนาดไม้, stop/TP/trailing, kill switch, การ halt/resume | ก่อนรัน live |
 | [STRATEGIES.md](STRATEGIES.md) | กลยุทธ์ที่มี, การเพิ่มกลยุทธ์ใหม่, วิธี backtest ให้ไม่หลอกตัวเอง | ปรับ/เพิ่มกลยุทธ์ |
+| [research/EXPECTED_VALUE_GATE.md](research/EXPECTED_VALUE_GATE.md) | Fair-value edge ที่ผู้ใช้ป้อนและ expected net value หลังต้นทุน/สภาพคล่อง/partial fills | ประเมิน execution edge โดยไม่ส่งคำสั่ง |
 | [RESEARCH.md](RESEARCH.md) | 4 research gates (permutation test, walk-forward), ledger + FDR, holdout, การรันทุกคืน | ก่อนเชื่อผล backtest ใดๆ |
 | [OPERATIONS.md](OPERATIONS.md) | Runbook: เส้นทาง backtest → paper → testnet → เงินจริง, tmux, Docker, backup, เหตุการณ์ฉุกเฉิน | รันและดูแลบอท |
 | [PRODUCTION.md](PRODUCTION.md) | ความพร้อม production: exit gate, checklist ก่อนเงินจริง, monitoring, backup/restore, change control | ก่อน/หลังปล่อยบอทให้รันจริง |
