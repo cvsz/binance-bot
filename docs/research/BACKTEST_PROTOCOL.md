@@ -1,6 +1,6 @@
 # バックテスト プロトコル
 
-本ドキュメントは、イベント駆動バックテストの実行と、結果を信頼するための検証手順を定義します。`bot/backtest.py` (`run_backtest`) と `run.py backtest` が実装です。
+本ドキュメントは、イベント駆動バックテストの実行と、結果を信頼するための検証手順を定義します。`bot/backtest.py` (`run_backtest`) と `run.py backtest` が実装です。要件と実装済み機能を区別し、未実装の simulator capability を実績として扱いません。
 
 ## 実行モデル
 
@@ -33,12 +33,15 @@ make backtest CSV=reports/public_BTCUSDT_15m.csv
 
 ## 算出指標
 
-`compute_stats()` が以下を算出:
+`compute_stats()` が現在算出する指標:
 
-- 純損益 (Net PnL)、総損益 (Gross PnL)
-- 最大ドローダウン、シャープレシオ、ソーティノレシオ
-- プロフィットファクター、期待値、勝率、平均勝ち/負け
-- 売買高回転率、手数料比率、露出、執行率、スリッページ、トレード数
+- Start/End Equity、Total Return、Buy-and-Hold Return
+- 最大ドローダウン、年率換算 Sharpe、年率換算 Sortino (downside return がない場合は `null`)
+- Closed Trades、Win Rate、Profit Factor
+- Average Trade PnL と `expectancy_quote` (closed sell の realized net quote PnL 平均)
+- Exit Reason Counts
+
+**現在未算出または簡略化されている指標:** Gross PnL の独立集計、平均กำไร/ขาดทุน別、turnover、fee ratio、exposure、fill rate、実測 slippage。Backtest の `PaperBroker` は fixed fee/slippage と即時全量約定であり、order-book liquidity、partial fills、latency、queue/cancel/reject を再現しません。
 
 ## 再現性
 
@@ -53,9 +56,9 @@ make backtest CSV=reports/public_BTCUSDT_15m.csv
 ## 評価方法
 
 - 年代順の train / validation / test 分割
-- ウォークフォワード検証
-- サンプル外 (OOS) テスト
-- 時間的リークを防ぐパージ/エンバーゴ分割
+- Chronological walk-forward と OOS 評価は評価要件。
+- 現行 `walk_forward_evaluate` は chronological windows のみで、purging/embargo はまだ実装されていません。
+- Locked final holdout を一度だけ評価し、調整に再利用しないこと。
 - 多重比較補正 (Benjamini–Hochberg FDR、`make research-fdr`)
 - ブートストラップ信頼区間、レジーム別分析
 

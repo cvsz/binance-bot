@@ -101,6 +101,9 @@ def compute_stats(eq: pd.Series, trades: list[dict], df: pd.DataFrame, start: fl
     rets = eq.pct_change().dropna()
     bars_per_year = _bars_per_year(df.index)
     sharpe = (rets.mean() / rets.std() * math.sqrt(bars_per_year)) if rets.std() > 0 else 0.0
+    downside_deviation = math.sqrt(float((rets.clip(upper=0) ** 2).mean())) if not rets.empty else 0.0
+    sortino = (float(rets.mean()) / downside_deviation * math.sqrt(bars_per_year)) if downside_deviation > 0 else None
+    expectancy_quote = sum(pnls) / len(pnls) if pnls else 0.0
     return {
         "start_equity": round(start, 2),
         "end_equity": round(float(eq.iloc[-1]), 2),
@@ -111,7 +114,9 @@ def compute_stats(eq: pd.Series, trades: list[dict], df: pd.DataFrame, start: fl
         "win_rate_pct": round(len(wins) / len(sells) * 100, 1) if sells else 0.0,
         "profit_factor": round(sum(wins) / abs(sum(losses)), 2) if losses and sum(losses) != 0 else None,
         "avg_trade_pnl": round(sum(pnls) / len(pnls), 2) if pnls else 0.0,
+        "expectancy_quote": round(float(expectancy_quote), 2),
         "sharpe": round(float(sharpe), 2),
+        "sortino": round(float(sortino), 2) if sortino is not None else None,
         "exit_reasons": pd.Series([t["reason"] for t in sells]).value_counts().to_dict() if sells else {},
     }
 
