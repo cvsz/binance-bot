@@ -125,7 +125,7 @@ class RandomForestRegressor:
         if not np.isfinite(total) or total <= 0:
             raise ValueError("validation weights could not be normalized")
         self.tree_weights = inverse_error / total
-        return self.tree_weights.copy()
+        return np.array(self.tree_weights, dtype=float, copy=True)
 
     def predict_with_confidence(self, X: np.ndarray) -> EnsembleResult:
         X = np.asarray(X, dtype=float)
