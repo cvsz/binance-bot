@@ -20,6 +20,8 @@
 - **Expected Value execution gate (research-only)**: คำนวณ expected net quote/bps หลังค่าธรรมเนียม spread slippage market impact latency fill probability partial fills และ liquidity cap; ปฏิเสธ non-positive/uncertain fills และไม่เชื่อมกับ order path หรือแทน RiskManager.
 - `make public-data`: โหลด klines จาก Binance Data Collection พร้อมตรวจ SHA-256, แปลง µs→ms และเขียน CSV ให้ `make backtest CSV=…` ใช้ได้เลย (ไม่แตะ Engine/backtest)
 - รองรับ API key แบบ Self-generated (Ed25519/RSA): ใส่ PEM private key ใน `*_API_SECRET` ได้เลย (ccxt ตรวจจับอัตโนมัติ) พร้อมคำแนะนำใน `docs/SECURITY.md` และตัวอย่าง `.env.example`
+- **BrainAI walk-forward split controls**: เพิ่ม purge gap ระหว่าง train/test และ embargo gap ระหว่าง test windows พร้อม validation และ regression tests; ยังต้องใช้ purge horizon ให้ตรงกับ label horizon และทดสอบ locked market holdout.
+- **BrainAI weighted voting and split-conformal intervals**: รองรับ inverse-validation-MAE tree weights และ finite-sample residual prediction intervals; default ensemble ยังคง equal weights เพื่อ backward compatibility และ confidence score ยังไม่ใช่ calibrated probability.
 - Venue abstraction (`bot/venues.py`): รองรับ `binance` และ `binanceus` แยก key prefix/DB suffix; `binanceth` ถูกปฏิเสธพร้อมเหตุผล (ccxt ไม่มีคลาส, TH ใช้ `/api/v1`)
 - เอกสารครบชุดใน `docs/` (สถาปัตยกรรม, การตั้งค่า, ความเสี่ยง, กลยุทธ์, runbook, **ความพร้อม production**, ความปลอดภัย, อ้างอิงคำสั่ง, การพัฒนา, แก้ปัญหา) และ `AGENTS.md`
 - `Makefile`: setup, quality gates (`check`, `ci`), trading, รันเบื้องหลังด้วย tmux, backup/restore, Docker, ตรวจเอกสาร/ความลับ

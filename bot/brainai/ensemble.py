@@ -64,6 +64,7 @@ class RandomForestRegressor:
         self.seed = seed
         self.abstention_std_multiple = abstention_std_multiple
         self.trees: list[DecisionTreeRegressor] = []
+        self.tree_weights = np.full(n_trees, 1.0 / n_trees, dtype=float)
         self.n_features_in_: int | None = None
         self._fitted = False
 
@@ -86,8 +87,45 @@ class RandomForestRegressor:
             idx = rng.integers(0, n, size=n)
             tree.fit(X[idx], y[idx])
             self.trees.append(tree)
+        self.tree_weights = np.full(self.n_trees, 1.0 / self.n_trees, dtype=float)
         self._fitted = True
         return self
+
+    def calibrate_weights(
+        self,
+        X_validation: np.ndarray,
+        y_validation: np.ndarray,
+        *,
+        epsilon: float = 1e-8,
+    ) -> np.ndarray:
+        """Set normalized inverse-MAE tree weights on a separate calibration split.
+
+        Do not use the final holdout/test set here. The returned weights are
+        model-selection parameters, not calibrated probabilities.
+        """
+        if not self._fitted:
+            raise ValueError("ensemble is not fitted")
+        epsilon = float(epsilon)
+        if not np.isfinite(epsilon) or epsilon <= 0:
+            raise ValueError("epsilon must be finite and greater than zero")
+        X = np.asarray(X_validation, dtype=float)
+        if X.ndim == 1:
+            X = X.reshape(1, -1)
+        y = np.asarray(y_validation, dtype=float).ravel()
+        if X.ndim != 2 or X.shape[0] != y.shape[0] or X.shape[0] == 0:
+            raise ValueError("validation features and targets must have matching non-empty rows")
+        if self.n_features_in_ is None or X.shape[1] != self.n_features_in_:
+            raise ValueError("validation feature count does not match fitted ensemble")
+        if not np.isfinite(X).all() or not np.isfinite(y).all():
+            raise ValueError("validation data must be finite")
+        predictions = np.column_stack([tree.predict(X) for tree in self.trees])
+        mae = np.mean(np.abs(predictions - y[:, None]), axis=0)
+        inverse_error = 1.0 / (mae + epsilon)
+        total = float(np.sum(inverse_error))
+        if not np.isfinite(total) or total <= 0:
+            raise ValueError("validation weights could not be normalized")
+        self.tree_weights = inverse_error / total
+        return self.tree_weights.copy()
 
     def predict_with_confidence(self, X: np.ndarray) -> EnsembleResult:
         X = np.asarray(X, dtype=float)
@@ -97,8 +135,9 @@ class RandomForestRegressor:
             X = X.reshape(1, -1)
         single = X.shape[0] == 1
         preds = np.column_stack([tree.predict(X) for tree in self.trees])  # (n_samples, n_trees)
-        means = np.mean(preds, axis=1)  # (n_samples,)
-        stds = np.std(preds, axis=1)
+        weights = self.tree_weights
+        means = np.sum(preds * weights[None, :], axis=1)  # (n_samples,)
+        stds = np.sqrt(np.sum(weights[None, :] * (preds - means[:, None]) ** 2, axis=1))
         scale = np.abs(means) + 1e-8
         normalized_disagreement = stds / scale
         confidences = 1.0 / (1.0 + normalized_disagreement)
