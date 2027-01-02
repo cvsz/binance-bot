@@ -6,7 +6,7 @@ aiohttp-fast-zlib==0.3.0
 aiosignal==1.4.0
 ast_serialize==0.13.1
 attrs==26.1.0
-ccxt==4.5.93
+ccxt==4.6.0
 certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.5.3
